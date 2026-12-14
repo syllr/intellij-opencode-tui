@@ -1,46 +1,53 @@
 # opencode-tui
 
-在 JetBrains IDE 的 **Terminal 工具窗**里一键打开 OpenCode TUI（`opencode`），并直接续上**当前项目最近的会话**。
+在 JetBrains IDE 里一键打开 OpenCode TUI（`opencode`）：
 
-> 插件是 opencode 的纯客户端：不启动、不停止、不重启服务，也不另起 server。
-> 它只读 opencode 自己写的 `service.json`、查一次最新会话，然后把 `opencode` 交给你 IDE 里的终端。
+- 右侧 **OpenCode** 工具窗口（`Cmd+2` 开关）：首页是当前项目**全部会话**的列表（带搜索框，多了也能过滤定位），
+  点哪条就在工具窗里开 `opencode --session <id>` 终端；顶部 `New session` 开普通 `opencode`
+- Terminal 工具窗的"新建会话"下拉 → **OpenCode**（通过平台 `terminalAgentProvider` 注册，与内置 Claude Code / Codex / Junie 同一机制）
+- `Tools | OpenCode TUI Onboard`：随时唤出快捷键选择提示（Got It / Revert）
+
+插件**只做一件事**：找到 `opencode` 可执行文件，在当前项目目录里执行 `opencode`。
+它不启动/停止服务、不做端口探测、也不调用任何 opencode API。
 
 ## 要求
 
 - IDE：**2026.3+**（`since-build 263`），内置 Terminal 插件
-- opencode：**2.x**，`opencode` 在 PATH 里（例如 `~/.opencode/bin`），并且后台服务已在运行
-  （打开 OpenCode Desktop，或在终端跑一次 `opencode`）
-- 插件会读 opencode 自己写的注册文件 `~/.local/state/opencode/service.json`
-  （`$XDG_STATE_HOME` 生效时以它为准）来确定服务是否在线、该续哪个会话
+- `opencode`：**2.x**，位于已知目录（如 `~/.opencode/bin`、`~/.local/bin`、`/usr/local/bin`、`/opt/homebrew/bin`）或 PATH 中
+- 不需要提前打开 OpenCode Desktop：`opencode` CLI 默认会连接本机后台服务，**没有就自己拉起共享的 background server**
+  （插件不会传 `--standalone`，不会起私有 server）
 
 ## 使用
 
-三种入口：
+- **快捷键**：`Cmd+2`（Mac）/ `Alt+2`（其它平台）打开或关闭 OpenCode 工具窗口（Find Action 里显示为 `OpenCode ⌘2`）
+  - 首次会弹通知："OpenCode now opens with ⌘2 instead of Bookmarks" —— 点 **Got It** 保留，点 **Revert**
+    把 Cmd+2 还给 Bookmarks 并禁用本插件的快捷键
+  - 和 Air 一样，这会修改当前 keymap（必要时派生出 `xxx copy`）；**卸载插件不会自动还原**，
+    在 `Settings | Keymap` 里给 "Activate Bookmarks Tool Window" 恢复 Cmd+2 即可
+  - 之后想改主意：`Tools | OpenCode TUI Onboard`（或 Find Action 搜同名）可以随时重新唤出这个提示，
+    重新选 Got It / Revert
+- **工具窗口**：右侧栏 **OpenCode** 图标 → 先看到 **Sessions** 列表（当前项目最近 10 条会话，按最近使用排序）
+  - 点某条会话 → 在本工具窗新开终端 tab，执行 `opencode --session <id>`
+  - 点 `+ New session` → 执行普通 `opencode`
+  - 列表数据来自 `opencode session list -n 10 --format json`（CLI 自己处理服务发现/后台服务）
+  - 启动时通过 `OPENCODE_CLI_CONFIG_CONTENT='{"tabs":{"mode":"off"}}'` 关掉 TUI 自带的二级会话 tab 条（外层工具窗已经有 tab）
+  - 不传 `--continue`：opencode 2.5.1 的 `--continue` 有上游 bug，会用占位 sessionID `dummy` 触发 schema 报错
+- **Terminal 工具窗** → 新建会话下拉 → **OpenCode**（普通 `opencode`）
 
-0. **右侧 OpenCodeWeb 工具窗口**：点开就是 opencode 终端 tab（TUI），并续上当前项目最新会话；
-   服务没起时窗口里只显示提示，服务恢复后重新切换一次窗口即可重试
-1. **Tools | Open OpenCode in Terminal**（不绑默认快捷键，去 `Settings | Keymap` 自己绑）
-   - 后台读 `service.json` + 查当前项目最新会话
-   - 在 IDE 终端里新开一个 **OpenCode** tab，工作目录 = 项目根，执行 `opencode --session <最新会话 id>`
-   - 项目还没有会话时执行 `opencode`（新会话）；服务没起时只弹一条通知，**不会替你启动服务**
-2. **Terminal 工具窗的"新建会话"下拉 → OpenCode**
-   - 插件通过平台的 `terminalAgentProvider` 把 opencode 注册成 Terminal agent（和内置的 Claude Code / Codex / Junie 并列）
-   - 与 JetBrains 原生终端集成一致，启动的是同一个 `opencode` TUI
+## 为什么是终端而不是内嵌 Web UI
 
-## 为什么用终端而不是内嵌页面
+3.0.0 及以前插件用 JCEF 在工具窗口里内嵌 opencode Web UI。JCEF 的离屏渲染（OSR）每帧都要从 CEF 拷到 Swing，
+在页面持续流式输出时明显掉帧、CPU 也高。2.0.6 起改为终端模式：
 
-3.0.0 及以前插件用 JCEF 在工具窗口里内嵌 opencode 的 Web UI。JCEF 的离屏渲染（OSR）每帧都要从 CEF 拷到 Swing，
-在页面持续流式输出时明显不如原生终端流畅（实测 CPU 也高）。4.0.0 起改为终端模式：
+- 渲染交给 IDE 自带终端，TUI 是纯文本，流畅度与原生终端一致
+- 服务发现、共享后台服务、认证/更新全部由 `opencode` CLI 自己处理
+- 插件只剩「解析可执行文件 + 用 `opencode session list` 查最新会话 + 开终端」，没有任何 HTTP/浏览器逻辑
 
-- 渲染由 IDE 自己的终端完成，TUI 是纯文本，流畅度与终端原生一致
-- 连接、认证、会话切换都交给 `opencode` CLI（它默认读 `service.json` 连**同一个后台服务**）
-- 插件本身只剩「读注册文件 + 查一次会话 + 开终端」，没有 JCEF、没有轮询、没有浏览器状态
+### 可执行文件怎么找
 
-## 与桌面版实时同步的原因
-
-opencode v2 是 client/server 架构：一个后台服务独占数据库，`/api/event`（SSE）是
-**进程内**事件总线。插件的终端 TUI 连的是同一个服务，所以在终端里发的消息，桌面版立刻可见；反之亦然。
-插件绝不传 `--standalone`，不会起第二个 server。
+用平台 Terminal 插件的 `TerminalAgentResolver.resolveLaunchSpec(project, "opencode")`
+（和 Terminal 插件自己的 agent 启动、以及 Air 的 CLI 解析是同一套：已知安装目录 + 登录 shell 的 PATH）。
+本机解析到的是 `/Users/yutao/.opencode/bin/opencode`。
 
 <!-- Plugin description -->
 
@@ -48,13 +55,12 @@ opencode v2 是 client/server 架构：一个后台服务独占数据库，`/api
 
 > **Note:** This is an unofficial plugin for OpenCode, maintained by the community and not affiliated with OpenCode.
 
-Opens the OpenCode TUI in the JetBrains IDE terminal, attached to the **same background service** that
-OpenCode Desktop uses. The plugin reads opencode's `service.json`, looks up the current project's latest
-session once, and launches `opencode --session <id>` in a terminal tab; it also registers OpenCode as a
-Terminal agent so it shows up in the Terminal "New Session" menu.
+Opens the OpenCode TUI in the JetBrains IDE: a dedicated OpenCode tool window hosts an `opencode`
+terminal tab, with a Cmd+2 toggle and an `OpenCode TUI Onboard` action for the shortcut onboarding prompt.
+The plugin also registers OpenCode as a Terminal agent so it appears in the Terminal "New Session" menu.
 
-Requires IntelliJ Platform 2026.3+ and OpenCode 2.x running locally (Desktop or CLI).
-The plugin never starts, stops or restarts the OpenCode service, and never passes `--standalone`.
+Requires IntelliJ Platform 2026.3+ and OpenCode 2.x installed locally. The plugin resolves the `opencode`
+executable via the platform terminal agent resolver and never starts a private (`--standalone`) server.
 
 <!-- Plugin description end -->
 
@@ -62,7 +68,7 @@ The plugin never starts, stops or restarts the OpenCode service, and never passe
 
 ```bash
 ./gradlew test          # 纯 JUnit 单测
-./gradlew runIde        # 起带插件的 IDE，验证终端 tab 与 terminalAgent
+./gradlew runIde        # 起带插件的 IDE
 ./gradlew buildPlugin   # 产物在 build/distributions/
 ```
 

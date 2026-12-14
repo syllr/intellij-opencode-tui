@@ -4,27 +4,33 @@
 
 ## [Unreleased]
 
-## [4.0.0] - 2026-12-14
+## [2.0.6] - 2026-12-15
 
 ### Changed
 
-- **改为终端模式**：删除 JCEF 内嵌 Web UI 与右侧工具窗口；在 IDE 终端里运行 `opencode --session <id>` TUI。
-  TUI 是纯文本渲染，流畅度与原生终端一致（JCEF OSR 在流式输出时明显掉帧）
-- **右侧 OpenCodeWeb 工具窗口**：保留侧边栏图标，但里面不再是 Web UI，而是直接承载 OpenCode TUI 终端 tab；
-  窗口第一次真正显示时才查服务并启动，服务没起只显示提示，不替用户启动服务
-- **Tools | Open OpenCode in Terminal**（不绑默认键位）：读 `service.json` + 查一次项目最新会话，
-  在 IDE Terminal 里新开 OpenCode tab 并续上该会话
+- **改为纯 TUI 终端模式**：删除 JCEF 内嵌 Web UI 与全部浏览器逻辑；在 IDE 终端里运行 `opencode`（不传 `--continue`，
+  该 flag 在 opencode 2.5.1 有上游 bug）。TUI 是纯文本渲染，流畅度与原生终端一致（JCEF OSR 流式输出时明显掉帧）
+- **右侧 OpenCode 工具窗**（id `OpenCodeWeb`、标题 `OpenCode`、沿用原 `ocw.svg` 图标）：里面不再是 Web UI，
+  而是直接承载 OpenCode TUI 终端 tab；窗口第一次真正显示时才解析环境并启动
+- **`Cmd+2` / `Alt+2` 开关工具窗**（照 Air）：`ToggleOpenCodeToolWindowAction` 继承平台
+  `ActivateToolWindowAction` + `ActionPromoter`；首次启动接管 Bookmarks 的快捷键并弹通知
+  `Got It` / `Revert`（改 active keymap，状态存 `opencodeTui.xml`；卸载后可在 Keymap 里恢复 Bookmarks 的 Cmd+2）；
+  ActionPromoter 同时压掉 Air 的 `air.threads`，所以 Air 启用时 Cmd+2 仍归本插件
+- **`OpenCode TUI Onboard` action**（Tools 菜单 / Find Action）：可随时重新唤出 Got It / Revert 提示，
+  重新选择 Cmd+2 归 OpenCode 还是 Bookmarks
 - **注册 Terminal 的 `terminalAgentProvider`**：Terminal 工具窗"新建会话"下拉直接出现 OpenCode
   （与内置 Claude Code / Codex / Junie 同一机制）
-- 插件只保留 `service.json` 读取 + `GET /api/session` 查询；连接与认证交给 `opencode` CLI 自己完成
-- 版本号 3.0.0 → 4.0.0；依赖从 `com.intellij.modules.jcef` 换成 `org.jetbrains.plugins.terminal`
-- 插件显示名 `opencode-web` → **`opencode-tui`**（插件 id `com.shenyuanlaolarou.opencodewebui` 保持不变，老用户可正常升级）；
-  工具窗口标题改为 `OpenCode`
+- **不做服务检测/端口探测/HTTP API**：删除 `service.json` 读取、`/api/session` 查询、`HttpHelper` 与 Gson 依赖；
+  连接/拉起共享后台服务全部交给 `opencode` CLI（`ServerConnection.resolve`，绝不传 `--standalone`）
+- **可执行文件解析**：用平台 `TerminalAgentResolver.resolveLaunchSpec(project, "opencode")`
+  （与 Terminal 插件/Air 同一套：已知安装目录 + 登录 shell PATH），失败才退回 `opencode`
+- 依赖从 `com.intellij.modules.jcef` 换成 `org.jetbrains.plugins.terminal`；版本 → 2.0.6
+- 插件显示名 `opencode-web` → **`opencode-tui`**（插件 id `com.shenyuanlaolarou.opencodewebui` 保持不变，老用户可正常升级）
 
 ### Removed
 
-- 工具窗口与 JCEF 宿主（`MyToolWindow` / `WebUiBrowser` / `BrowserContextMenu` / 键盘桥接 / `?auth_token=` 构造）
-- 5s 服务核对、掉线占位、右键 Reload 补 token 等面向内嵌页面的逻辑
+- JCEF 宿主与全部浏览器相关逻辑（`MyToolWindow` / `WebUiBrowser` / `BrowserContextMenu` / 键盘桥接 / `?auth_token=` 构造）
+- 5s 服务核对、掉线占位、右键 Reload 补 token、会话查询与注册文件解析（`service/`、`utils/`、Gson 依赖）
 
 ## [3.0.0] - 2026-12-14
 

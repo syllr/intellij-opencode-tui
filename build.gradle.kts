@@ -31,9 +31,8 @@ repositories {
 dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.opentest4j)
-    // 唯一的运行时依赖：Gson（读 service.json 与 /api/session 的 JSON）
+    // 解析 `opencode session list --format json` 的输出（唯一运行时依赖）
     implementation(libs.gson)
-
     // IntelliJ Platform Gradle Plugin Dependencies Extension - read more: https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin-dependencies-extension.html
     intellijPlatform {
         intellijIdea(providers.gradleProperty("platformVersion"))

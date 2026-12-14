@@ -10,27 +10,47 @@
 
     <actions>
 
-        <!-- 打开 OpenCode 终端（续上本项目最近会话）。**故意不绑默认快捷键** -->
-        <action id="com.shenyuanlaolarou.opencodewebui.OpenInTerminal"
-                class="com.shenyuanlaolarou.opencodewebui.actions.OpenInTerminalAction"
-                text="Open OpenCode in Terminal"
-                description="Open the OpenCode TUI in the IDE terminal, attached to the running background service">
+        <!-- Cmd+2 / Alt+2：打开或关闭 OpenCode 工具窗（照 Air 的做法：平台 ActivateToolWindowAction） -->
+        <action id="ActivateOpenCodeWebToolWindow"
+                class="com.shenyuanlaolarou.opencodewebui.actions.ToggleOpenCodeToolWindowAction">
+            <keyboard-shortcut keymap="$default" first-keystroke="alt 2" />
+            <keyboard-shortcut keymap="Mac OS X" first-keystroke="meta 2" replace-all="true" />
+            <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="meta 2" replace-all="true" />
+        </action>
+
+        <!-- 手动唤出 OpenCode TUI onboarding 提示（Cmd+2 接管：Got It / Revert） -->
+        <action id="com.shenyuanlaolarou.opencodewebui.Onboarding"
+                class="com.shenyuanlaolarou.opencodewebui.actions.OpenCodeTuiOnboardingAction"
+                text="OpenCode TUI Onboard"
+                description="Show the OpenCode TUI onboarding prompt (choose whether Cmd+2 opens OpenCode or Bookmarks)">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
 
     </actions>
 
     <extensions defaultExtensionNs="com.intellij">
-        <!-- 服务没起时的提示（非模态气泡） -->
+        <!-- 快捷键接管通知（Got It / Revert） -->
         <notificationGroup id="OpenCode" displayType="BALLOON" isLogByDefault="true"/>
 
+        <!-- 快捷键冲突时压掉 Bookmarks 的激活 action -->
+        <actionPromoter implementation="com.shenyuanlaolarou.opencodewebui.actions.ToggleOpenCodeToolWindowAction" order="first"/>
+
         <!-- 右侧工具窗口：里面直接是 opencode TUI 终端（不是 Web UI） -->
-        <toolWindow id="OpenCodeWeb" anchor="right" icon="/icons/ocw.svg" displayName="OpenCode"
+        <toolWindow id="OpenCodeWeb" anchor="right" icon="/icons/ocw.svg" canCloseContents="true"
                     factoryClass="com.shenyuanlaolarou.opencodewebui.toolWindow.OpenCodeToolWindowFactory"/>
+
+        <!-- 快捷键接管状态（answered / noticeShown） -->
+        <applicationService serviceImplementation="com.shenyuanlaolarou.opencodewebui.shortcuts.OpenCodeShortcutSettings"/>
+        <applicationService serviceImplementation="com.shenyuanlaolarou.opencodewebui.shortcuts.OpenCodeShortcutTakeover"/>
     </extensions>
 
     <extensions defaultExtensionNs="org.jetbrains.plugins.terminal">
         <!-- 把 opencode 注册成 Terminal 的 agent：终端"新建会话"下拉里直接可选 -->
         <terminalAgentProvider implementation="com.shenyuanlaolarou.opencodewebui.terminal.OpenCodeTerminalAgentProvider"/>
     </extensions>
+
+    <applicationListeners>
+        <listener class="com.shenyuanlaolarou.opencodewebui.shortcuts.OpenCodeShortcutStartupListener"
+                  topic="com.intellij.ide.AppLifecycleListener"/>
+    </applicationListeners>
 </idea-plugin>
