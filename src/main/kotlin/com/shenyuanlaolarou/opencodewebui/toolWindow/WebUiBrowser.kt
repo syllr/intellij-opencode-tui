@@ -49,7 +49,7 @@ class WebUiBrowser(
     private val log = thisLogger()
     private val browser: JBCefBrowser
     private val requestHandler: CefRequestHandlerAdapter
-    private val contextMenu = BrowserContextMenu()
+    private val contextMenu = BrowserContextMenu(onReload = ::reload)
 
     /** Emacs 映射的"焦点祖先"：焦点落在它内部时才拦截按键。 */
     private val keyboardRoot: JComponent
@@ -106,7 +106,7 @@ class WebUiBrowser(
             runCatching { browser.dispose() }
         }
 
-        navigate()
+        navigateTo(targetUrl)
     }
 
     /** JCEF 组件（必须加到 Swing 容器里）。 */
@@ -125,14 +125,28 @@ class WebUiBrowser(
         IdeShortcutBridge.install(keyboardRoot, project)
     }
 
-    /** 重新加载同一个目标（服务地址变化时由工具窗口重建浏览器，不走这里）。 */
-    fun reload() = navigate()
+    /**
+     * 刷新当前页面，并**把 token 补回去**。
+     *
+     * Web UI 启动后会 `clearAuthToken()` 把 token 从地址栏抹掉，直接 `browser.reload()`
+     * 会重新变成未登录（"Connect to a server"），所以这里取当前地址、用
+     * [ServiceEndpoint.withAuthToken] 补上 token 再导航——还能留在用户当前所在的会话。
+     */
+    fun reload() {
+        val current = runCatching { browser.cefBrowser.url }.getOrNull()
+        val target = when {
+            current.isNullOrBlank() || current == "about:blank" -> targetUrl
+            current.startsWith(endpoint.baseUrl) -> endpoint.withAuthToken(current)
+            else -> targetUrl
+        }
+        navigateTo(target)
+    }
 
-    private fun navigate() {
+    private fun navigateTo(url: String) {
         // 日志里只出现 origin 与目标路径，绝不打印带 token 的完整 URL
-        log.info("[WebUiBrowser] loading ${targetUrl.substringBefore("?auth_token=")}")
+        log.info("[WebUiBrowser] loading ${url.substringBefore("?auth_token=")}")
         ApplicationManager.getApplication().invokeLater {
-            runCatching { browser.loadURL(targetUrl) }
+            runCatching { browser.loadURL(url) }
                 .onFailure { log.warn("[WebUiBrowser] navigation failed: ${it.message}") }
         }
     }

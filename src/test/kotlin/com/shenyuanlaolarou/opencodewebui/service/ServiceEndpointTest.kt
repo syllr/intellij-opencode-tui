@@ -98,6 +98,37 @@ class ServiceEndpointTest {
     }
 
     @Test
+    fun `re-auth keeps the current deep link and appends a fresh token`() {
+        val endpoint = ServiceEndpoint(url = "http://127.0.0.1:49374", password = "secret")
+        val current = "http://127.0.0.1:49374/server/aHR0cDovLzEyNy4wLjAuMTo0OTM3NA/session/ses_abc"
+
+        val url = endpoint.withAuthToken(current)
+
+        val token = java.net.URLEncoder.encode(endpoint.authToken(), StandardCharsets.UTF_8.name())
+        assertEquals("$current?auth_token=$token", url)
+    }
+
+    @Test
+    fun `re-auth replaces a stale token and keeps other query params`() {
+        val endpoint = ServiceEndpoint(url = "http://127.0.0.1:49374", password = "secret")
+
+        val url = endpoint.withAuthToken("http://127.0.0.1:49374/server/k/session/ses_1?foo=bar&auth_token=old")
+
+        val token = java.net.URLEncoder.encode(endpoint.authToken(), StandardCharsets.UTF_8.name())
+        assertEquals("http://127.0.0.1:49374/server/k/session/ses_1?foo=bar&auth_token=$token", url)
+    }
+
+    @Test
+    fun `re-auth never hands the token to another host`() {
+        val endpoint = ServiceEndpoint(url = "http://127.0.0.1:49374", password = "secret")
+
+        // 别的端口、别的主机、非 http 地址：一律退回本服务的根地址
+        assertEquals(endpoint.webUiUrl(), endpoint.withAuthToken("http://127.0.0.1:9999/x"))
+        assertEquals(endpoint.webUiUrl(), endpoint.withAuthToken("https://example.com/x"))
+        assertEquals(endpoint.webUiUrl(), endpoint.withAuthToken("about:blank"))
+    }
+
+    @Test
     fun `server key is base64url without padding`() {
         val key = ServiceEndpoint(url = "http://127.0.0.1:49374", password = "x").serverKey()
 

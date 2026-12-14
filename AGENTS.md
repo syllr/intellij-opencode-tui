@@ -79,6 +79,9 @@ IntelliJ Platform 插件（Kotlin）：把 **opencode 自己的 Web UI** 用 JCE
 - **JCEF 有焦点时页面吃掉按键**：IDE 专属键位（`Cmd+,`）必须用 `KeyEventDispatcher` 桥接
 - **JCEF 没有 `onBeforeSendHeaders`，但 `onBeforeResourceLoad` 里可改 Header**
   （`CefRequest.setHeaderByName`）；本插件不用它，注 `x-opencode-directory` 也换不来"窗口只显示一个项目"
+- **Web UI 启动后会把 `?auth_token=` 从地址栏抹掉**（`clearAuthToken()`）：直接 `browser.reload()`
+  会掉回 "Connect to a server"，刷新必须走 `WebUiBrowser.reload()`
+  （内部用 `ServiceEndpoint.withAuthToken()` 把 token 补回当前地址）
 - **cookie 方案不要回头试**：`setCookie` 在 CEF 未就绪时报 `connection with cef_server wasn't established yet`
 - **`service-<channel>.json`**：dev/beta/local 通道不写 `service.json`，候选文件要一起扫
 - **Kotlin 块注释可嵌套**：注释里写 `/api/*` 会开出新注释层，写成 `/api/…`

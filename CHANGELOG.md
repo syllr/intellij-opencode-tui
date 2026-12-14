@@ -31,7 +31,9 @@
 - **`Open OpenCode Web UI` Action**：打开/聚焦工具窗口，**不绑默认快捷键**，由用户在
   `Settings | Keymap` 自己绑（v1 的 `Ctrl+\` / `Cmd+\` 已废弃，避免抢键）
 - **右键菜单**（`BrowserContextMenu`）：Reload / Back / Forward / Copy（有选区才可点）/
-  Open Link in Browser / Copy Link；先清空 CEF 自带菜单，避免 Print / Save page / View source
+  Open Link in Browser / Copy Link；先清空 CEF 自带菜单，避免 Print / Save page / View source。
+  Reload 会先把 `?auth_token=` 补回当前地址再导航（Web UI 启动后会把它从地址栏抹掉，
+  否则刷新会掉回 "Connect to a server"）
 
 ### Removed
 
@@ -69,7 +71,9 @@
 - 6 个新单测:`MyToolWindowTest` / `MyToolWindowFactoryTest` / `OpenCodeBrowserLauncherTest` / `ServerProcessLauncherTest` / `OpenCodeApiHealthDirectoryTest` / `CopyAsPromptMergeTest`
 
 - **右键菜单**（`BrowserContextMenu`）：Reload / Back / Forward / Copy（有选区才可点）/
-  Open Link in Browser / Copy Link；先清空 CEF 自带菜单，避免 Print / Save page / View source
+  Open Link in Browser / Copy Link；先清空 CEF 自带菜单，避免 Print / Save page / View source。
+  Reload 会先把 `?auth_token=` 补回当前地址再导航（Web UI 启动后会把它从地址栏抹掉，
+  否则刷新会掉回 "Connect to a server"）
 
 ### Removed
 

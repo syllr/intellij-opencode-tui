@@ -19,8 +19,13 @@ import java.net.URI
  *
  * 菜单里**没有任何服务生命周期操作**（v1 有过 "Shutdown Server"，v2 明确删除）：
  * 这里只有页面自己的操作。
+ *
+ * Reload **不能**直接调 `browser.reload()`：Web UI 启动后会把 `?auth_token=` 从地址栏抹掉，
+ * 直接刷会掉回 "Connect to a server"。所以交给宿主用补过 token 的地址重新导航。
  */
-internal class BrowserContextMenu : CefContextMenuHandlerAdapter() {
+internal class BrowserContextMenu(
+    private val onReload: () -> Unit,
+) : CefContextMenuHandlerAdapter() {
 
     override fun onBeforeContextMenu(
         browser: CefBrowser,
@@ -58,7 +63,7 @@ internal class BrowserContextMenu : CefContextMenuHandlerAdapter() {
     ): Boolean {
         return when (commandId) {
             RELOAD -> {
-                browser.reload()
+                onReload()
                 true
             }
             BACK -> {

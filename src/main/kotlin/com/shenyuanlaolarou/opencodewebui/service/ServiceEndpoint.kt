@@ -69,9 +69,30 @@ data class ServiceEndpoint(
      */
     fun sessionUrl(sessionId: String): String = withAuth("/server/${serverKey()}/session/$sessionId")
 
+    /**
+     * 给一个指向本服务的地址**重新补上** `?auth_token=`（已有的 token 会被替换）。
+     *
+     * 刷新时必须用它：opencode 的 Web UI 启动后会 `clearAuthToken()` 把 token 从地址栏抹掉，
+     * 直接 `reload()` 那个地址就变成了"未登录"，回到 "Connect to a server" 页面。
+     * 只接受**本服务**的地址：别的 host:port 或 `about:blank` 一律退回 [webUiUrl]，
+     * 免得把密码带进第三方页面。
+     */
+    fun withAuthToken(url: String): String {
+        val uri = runCatching { URI(url) }.getOrNull()
+        val isHttp = uri?.scheme.equals("http", true) || uri?.scheme.equals("https", true)
+        if (uri == null || !isHttp || uri.rawAuthority != parsed.rawAuthority) return webUiUrl()
+        val kept = uri.rawQuery
+            ?.split('&')
+            ?.filter { it.isNotEmpty() && it != AUTH_TOKEN_PARAM && !it.startsWith("$AUTH_TOKEN_PARAM=") }
+            .orEmpty()
+        val token = "$AUTH_TOKEN_PARAM=" + URLEncoder.encode(authToken(), StandardCharsets.UTF_8.name())
+        val path = uri.rawPath?.takeIf { it.isNotEmpty() } ?: "/"
+        return "${uri.scheme}://${uri.rawAuthority}$path?" + (kept + token).joinToString("&")
+    }
+
     private fun withAuth(path: String): String {
         val token = URLEncoder.encode(authToken(), StandardCharsets.UTF_8.name())
-        return "$baseUrl${path.ifEmpty { "/" }}?auth_token=$token"
+        return "$baseUrl${path.ifEmpty { "/" }}?$AUTH_TOKEN_PARAM=$token"
     }
 
     private fun credentialsBase64(): String =
@@ -85,6 +106,9 @@ data class ServiceEndpoint(
         const val USERNAME = "opencode"
 
         private const val LOOPBACK = "127.0.0.1"
+
+        /** 服务端与 Web UI 都认的查询参数名（`AUTH_TOKEN_QUERY`）。 */
+        private const val AUTH_TOKEN_PARAM = "auth_token"
 
         /**
          * 解析注册文件内容；字段缺失或非法返回 null（**不抛异常**）。
