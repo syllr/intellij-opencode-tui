@@ -1,8 +1,30 @@
 <!-- Keep a Changelog guide -> https://keepachangelog.com -->
 
-# opencode-web-ui Changelog
+# opencode-tui Changelog
 
 ## [Unreleased]
+
+## [4.0.0] - 2026-12-14
+
+### Changed
+
+- **改为终端模式**：删除 JCEF 内嵌 Web UI 与右侧工具窗口；在 IDE 终端里运行 `opencode --session <id>` TUI。
+  TUI 是纯文本渲染，流畅度与原生终端一致（JCEF OSR 在流式输出时明显掉帧）
+- **右侧 OpenCodeWeb 工具窗口**：保留侧边栏图标，但里面不再是 Web UI，而是直接承载 OpenCode TUI 终端 tab；
+  窗口第一次真正显示时才查服务并启动，服务没起只显示提示，不替用户启动服务
+- **Tools | Open OpenCode in Terminal**（不绑默认键位）：读 `service.json` + 查一次项目最新会话，
+  在 IDE Terminal 里新开 OpenCode tab 并续上该会话
+- **注册 Terminal 的 `terminalAgentProvider`**：Terminal 工具窗"新建会话"下拉直接出现 OpenCode
+  （与内置 Claude Code / Codex / Junie 同一机制）
+- 插件只保留 `service.json` 读取 + `GET /api/session` 查询；连接与认证交给 `opencode` CLI 自己完成
+- 版本号 3.0.0 → 4.0.0；依赖从 `com.intellij.modules.jcef` 换成 `org.jetbrains.plugins.terminal`
+- 插件显示名 `opencode-web` → **`opencode-tui`**（插件 id `com.shenyuanlaolarou.opencodewebui` 保持不变，老用户可正常升级）；
+  工具窗口标题改为 `OpenCode`
+
+### Removed
+
+- 工具窗口与 JCEF 宿主（`MyToolWindow` / `WebUiBrowser` / `BrowserContextMenu` / 键盘桥接 / `?auth_token=` 构造）
+- 5s 服务核对、掉线占位、右键 Reload 补 token 等面向内嵌页面的逻辑
 
 ## [3.0.0] - 2026-12-14
 

@@ -1,53 +1,46 @@
-# opencode-web-ui
+# opencode-tui
 
-把 **opencode 的 Web UI** 直接嵌进 JetBrains IDE 的右侧工具窗口，和 opencode 桌面版/终端
-用的是**同一个服务**——在 IDE 里发的消息，桌面版立刻可见；反之亦然。
+在 JetBrains IDE 的 **Terminal 工具窗**里一键打开 OpenCode TUI（`opencode`），并直接续上**当前项目最近的会话**。
 
-> 插件是 opencode 的纯客户端：不启动、不停止、不重启服务，也不碰 `opencode.db`。
+> 插件是 opencode 的纯客户端：不启动、不停止、不重启服务，也不另起 server。
+> 它只读 opencode 自己写的 `service.json`、查一次最新会话，然后把 `opencode` 交给你 IDE 里的终端。
 
 ## 要求
 
-- IDE：**2026.3+**（`since-build 263`）
-- opencode：**2.x**，并且服务已在运行（打开 opencode 桌面版，或在终端跑一次 `opencode` 即可）
+- IDE：**2026.3+**（`since-build 263`），内置 Terminal 插件
+- opencode：**2.x**，`opencode` 在 PATH 里（例如 `~/.opencode/bin`），并且后台服务已在运行
+  （打开 OpenCode Desktop，或在终端跑一次 `opencode`）
 - 插件会读 opencode 自己写的注册文件 `~/.local/state/opencode/service.json`
-  （`$XDG_STATE_HOME` 生效时以它为准）来确定地址与凭据
+  （`$XDG_STATE_HOME` 生效时以它为准）来确定服务是否在线、该续哪个会话
 
 ## 使用
 
-1. 先打开 opencode（桌面版或任意 TUI 会话），确保后台服务在跑
-2. IDE 右侧打开 **OpenCodeWeb** 工具窗口：它会连上服务、查询**当前项目**的会话，
-   并直接打开最近更新的那个会话（项目还没有会话时落在 Web UI 首页）
+三种入口：
 
-工具窗口里没有状态条也没有按钮：服务地址、端口、登录态都由插件自动维护。
-如果服务没起，窗口里会提示你去打开 opencode desktop，并每 5 秒自动重试一次；
-opencode 换了端口（`opencode service set port`）也会自动跟随。
+0. **右侧 OpenCodeWeb 工具窗口**：点开就是 opencode 终端 tab（TUI），并续上当前项目最新会话；
+   服务没起时窗口里只显示提示，服务恢复后重新切换一次窗口即可重试
+1. **Tools | Open OpenCode in Terminal**（不绑默认快捷键，去 `Settings | Keymap` 自己绑）
+   - 后台读 `service.json` + 查当前项目最新会话
+   - 在 IDE 终端里新开一个 **OpenCode** tab，工作目录 = 项目根，执行 `opencode --session <最新会话 id>`
+   - 项目还没有会话时执行 `opencode`（新会话）；服务没起时只弹一条通知，**不会替你启动服务**
+2. **Terminal 工具窗的"新建会话"下拉 → OpenCode**
+   - 插件通过平台的 `terminalAgentProvider` 把 opencode 注册成 Terminal agent（和内置的 Claude Code / Codex / Junie 并列）
+   - 与 JetBrains 原生终端集成一致，启动的是同一个 `opencode` TUI
+
+## 为什么用终端而不是内嵌页面
+
+3.0.0 及以前插件用 JCEF 在工具窗口里内嵌 opencode 的 Web UI。JCEF 的离屏渲染（OSR）每帧都要从 CEF 拷到 Swing，
+在页面持续流式输出时明显不如原生终端流畅（实测 CPU 也高）。4.0.0 起改为终端模式：
+
+- 渲染由 IDE 自己的终端完成，TUI 是纯文本，流畅度与终端原生一致
+- 连接、认证、会话切换都交给 `opencode` CLI（它默认读 `service.json` 连**同一个后台服务**）
+- 插件本身只剩「读注册文件 + 查一次会话 + 开终端」，没有 JCEF、没有轮询、没有浏览器状态
 
 ## 与桌面版实时同步的原因
 
 opencode v2 是 client/server 架构：一个后台服务独占数据库，`/api/event`（SSE）是
-**进程内**事件总线。插件因此只连接已有服务，绝不另起一个——否则会出现
-"会话列表一致、界面不更新"的经典症状。
-
-## 登录是怎么做的
-
-服务端页面骨架不需要认证，`/api/…` 需要凭据。插件用内置浏览器打开
-`http://127.0.0.1:<port>/?auth_token=<base64("opencode:<password>")>`——这是 opencode 服务端
-自己接受的认证参数（`AUTH_TOKEN_QUERY`），Web UI 启动时读取它并清掉地址栏里的 token。
-
-密码只从 `service.json` 派生、不落盘，也不会出现在日志里。
-
-## 功能
-
-- 内嵌 opencode Web UI（JCEF），随 IDE 主题使用
-- **键盘**：`ESC` 交给页面（不再"按一下焦点就飞走"）；`Ctrl+N/P/E/A/B/F` 走 Emacs 风格
-  （下/上/行尾/行首/左/右），`Ctrl+W` 删除上一个单词；`Cmd+,` 归 IDEA（打开 IDE 设置），
-  `Cmd+K` 等 opencode 自己的键位留在页面
-- 外部链接走系统浏览器
-- **右键菜单**：Reload / Back / Forward / Copy / Open Link in Browser / Copy Link
-- **打开工具窗口的 Action**：`Open OpenCode Web UI`（不绑默认快捷键，去
-  `Settings | Keymap` 搜这个名字自己绑）
-- **服务掉线**：连续两轮（≈10s）探测不到服务时，把死页面换成"OpenCode Desktop is not running"提示；
-  服务回来自动重建浏览器并定位到项目最新会话
+**进程内**事件总线。插件的终端 TUI 连的是同一个服务，所以在终端里发的消息，桌面版立刻可见；反之亦然。
+插件绝不传 `--standalone`，不会起第二个 server。
 
 <!-- Plugin description -->
 
@@ -55,12 +48,13 @@ opencode v2 是 client/server 架构：一个后台服务独占数据库，`/api
 
 > **Note:** This is an unofficial plugin for OpenCode, maintained by the community and not affiliated with OpenCode.
 
-Embeds the OpenCode Web UI into a JetBrains IDE tool window, connecting to the **same background
-service** that OpenCode Desktop uses — so sessions stay in sync in both directions.
+Opens the OpenCode TUI in the JetBrains IDE terminal, attached to the **same background service** that
+OpenCode Desktop uses. The plugin reads opencode's `service.json`, looks up the current project's latest
+session once, and launches `opencode --session <id>` in a terminal tab; it also registers OpenCode as a
+Terminal agent so it shows up in the Terminal "New Session" menu.
 
 Requires IntelliJ Platform 2026.3+ and OpenCode 2.x running locally (Desktop or CLI).
-The plugin never starts, stops or restarts the OpenCode service; it only discovers it through
-`service.json` and signs in with the service's own `?auth_token=` parameter.
+The plugin never starts, stops or restarts the OpenCode service, and never passes `--standalone`.
 
 <!-- Plugin description end -->
 
@@ -68,7 +62,7 @@ The plugin never starts, stops or restarts the OpenCode service; it only discove
 
 ```bash
 ./gradlew test          # 纯 JUnit 单测
-./gradlew runIde        # 起带插件的 IDE，验证 JCEF 嵌入与登录
+./gradlew runIde        # 起带插件的 IDE，验证终端 tab 与 terminalAgent
 ./gradlew buildPlugin   # 产物在 build/distributions/
 ```
 

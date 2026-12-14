@@ -1,27 +1,36 @@
 <!-- Plugin Configuration File. Read more: https://plugins.jetbrains.com/docs/intellij/plugin-configuration-file.html -->
 <idea-plugin>
     <id>com.shenyuanlaolarou.opencodewebui</id>
-    <name>opencode-web-ui</name>
-    <vendor email="shenyuanlaolarou@users.noreply.github.com" url="https://github.com/syllr/intellij-opencode-web">shenyuanlaolarou</vendor>
+    <name>opencode-tui</name>
+    <vendor email="shenyuanlaolarou@users.noreply.github.com" url="https://github.com/syllr/intellij-opencode-tui">shenyuanlaolarou</vendor>
 
     <depends>com.intellij.modules.platform</depends>
-    <!-- 2026.3 起 JCEF 是 bundled plugin；内嵌 Web UI 依赖它 -->
-    <depends>com.intellij.modules.jcef</depends>
+    <!-- 在 IDE 终端里启动 opencode TUI：依赖 bundled Terminal 插件 -->
+    <depends>org.jetbrains.plugins.terminal</depends>
 
     <actions>
 
-        <!-- 打开/聚焦工具窗口。**故意不绑默认快捷键**：留给用户在 Settings | Keymap 里自己绑，
-             免得和用户 keymap 或其它插件抢键（v1 曾绑 Ctrl+\ / Cmd+\，后来删除） -->
-        <action id="com.shenyuanlaolarou.opencodewebui.OpenToolWindow"
-                class="com.shenyuanlaolarou.opencodewebui.actions.OpenToolWindowAction"
-                text="Open OpenCode Web UI"
-                description="Open or focus the OpenCodeWeb tool window (no default shortcut; bind one in Settings | Keymap)"/>
+        <!-- 打开 OpenCode 终端（续上本项目最近会话）。**故意不绑默认快捷键** -->
+        <action id="com.shenyuanlaolarou.opencodewebui.OpenInTerminal"
+                class="com.shenyuanlaolarou.opencodewebui.actions.OpenInTerminalAction"
+                text="Open OpenCode in Terminal"
+                description="Open the OpenCode TUI in the IDE terminal, attached to the running background service">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+        </action>
 
     </actions>
 
     <extensions defaultExtensionNs="com.intellij">
-        <!-- 右侧工具窗口：内嵌 opencode 自己的 Web UI（JCEF），不做 Swing 自建面板 -->
-        <toolWindow factoryClass="com.shenyuanlaolarou.opencodewebui.toolWindow.MyToolWindowFactory"
-                    id="OpenCodeWeb" anchor="right" icon="/icons/ocw.svg" displayName="OpenCodeWeb"/>
+        <!-- 服务没起时的提示（非模态气泡） -->
+        <notificationGroup id="OpenCode" displayType="BALLOON" isLogByDefault="true"/>
+
+        <!-- 右侧工具窗口：里面直接是 opencode TUI 终端（不是 Web UI） -->
+        <toolWindow id="OpenCodeWeb" anchor="right" icon="/icons/ocw.svg" displayName="OpenCode"
+                    factoryClass="com.shenyuanlaolarou.opencodewebui.toolWindow.OpenCodeToolWindowFactory"/>
+    </extensions>
+
+    <extensions defaultExtensionNs="org.jetbrains.plugins.terminal">
+        <!-- 把 opencode 注册成 Terminal 的 agent：终端"新建会话"下拉里直接可选 -->
+        <terminalAgentProvider implementation="com.shenyuanlaolarou.opencodewebui.terminal.OpenCodeTerminalAgentProvider"/>
     </extensions>
 </idea-plugin>

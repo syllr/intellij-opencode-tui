@@ -10,13 +10,10 @@ import java.nio.charset.StandardCharsets
 /**
  * opencode v2 API 的最小客户端：**只用一个查询**。
  *
- * 插件需要知道两件事——"服务还活着吗"和"这个项目最新的会话是哪个"。在 v2 里它们天然是
- * 同一个请求：`GET /api/session?directory=<项目目录>&limit=1&order=desc`。
- * 查得到说明服务活着，查不到（空数组）说明项目还没有会话，请求失败说明服务不可用。
- * 所以插件不再单独调 `/api/info` 探活，**查询即探活**。
+ * 插件只需要回答"这个项目最近的会话是哪个"；查得到说明服务活着，空数组说明项目还没有会话，
+ * 请求失败说明服务不可用。TUI 启动时会自己连同一个服务，插件不做别的。
  *
- * 只用 `/api/…`（v2 契约）；v1 的 `/global/health`、`/session`、`/event` 一律不用。
- * 认证：`Authorization: Basic base64("opencode:<password>")`。
+ * 只用 `/api/…`（v2 契约）；认证是 `Authorization: Basic base64("opencode:<password>")`。
  */
 object OpenCodeApi {
 
@@ -54,28 +51,11 @@ object OpenCodeApi {
      *   （`packages/server/src/location.ts`）；解析 location 会
      *   `project.resolve(directory, { persist: true })`，也就是**会登记/取消归档项目**。
      *   不带它就会落到服务进程的 cwd——通常是家目录（UI 里显示成 `yutao`），
-     *   等于每 5s 把那个项目"复活"一次。
+     *   等于每查一次就把那个项目"复活"一次。
      */
     internal fun sessionQuery(directory: String): String {
         val encoded = URLEncoder.encode(directory, StandardCharsets.UTF_8.name())
         return "?limit=1&order=desc&directory=$encoded&$LOCATION_DIRECTORY=$encoded"
-    }
-
-    /**
-     * 只确认服务可达：`GET <baseUrl>/`。
-     *
-     * 页面骨架不需要认证，也**不解析 location**（不会触碰任何项目）。没有项目上下文时用它探活。
-     */
-    fun rootReachable(
-        endpoint: ServiceEndpoint,
-        timeoutMs: Int = SERVICE_PROBE_TIMEOUT_MS,
-    ): OpenCodeApiResult<Unit> {
-        return when (val response = HttpHelper.get("${endpoint.baseUrl}/", emptyMap(), timeoutMs)) {
-            is HttpHelper.Response.Ok -> OpenCodeApiResult.Success(Unit)
-            is HttpHelper.Response.Failure -> OpenCodeApiResult.Failure(response.code, response.message)
-            HttpHelper.Response.Unauthorized -> OpenCodeApiResult.Unauthorized
-            HttpHelper.Response.Unreachable -> OpenCodeApiResult.Unavailable
-        }
     }
 
     /**

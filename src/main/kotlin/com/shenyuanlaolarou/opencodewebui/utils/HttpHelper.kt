@@ -9,8 +9,8 @@ import java.nio.charset.StandardCharsets
 /**
  * 极薄的 HTTP 层：只做"带凭据的 GET"。
  *
- * 只用于插件自己调 opencode 服务的 `/api/…` 与根地址，鉴权固定是
- * `Authorization: Basic base64("opencode:<password>")`。内嵌页面的登录态不经过这里。
+ * 只用于插件自己调 opencode 服务的 `/api/session`，鉴权固定是
+ * `Authorization: Basic base64("opencode:<password>")`。
  */
 internal object HttpHelper {
 
