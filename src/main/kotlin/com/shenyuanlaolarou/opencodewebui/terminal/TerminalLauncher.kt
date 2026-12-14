@@ -23,7 +23,6 @@ import org.jetbrains.plugins.terminal.agent.TerminalAgentResolver
  */
 internal object TerminalLauncher {
 
-    internal const val TAB_NAME = "TUI"
     private const val AGENT_KEY = "opencode"
 
     /** 通过 CLI 配置层关掉 TUI 自带的会话 tab 条（外层工具窗已经有 tab，不需要二级 tab）。 */
@@ -37,8 +36,8 @@ internal object TerminalLauncher {
     }
 
     /**
-     * 终端启动参数：非 Windows 用 `$SHELL -lc 'exec <opencode> [--session id]'`，
-     * Windows 用 `cmd.exe /c <opencode> [--session id]`。
+     * 终端启动参数：非 Windows 用 `$SHELL -lc "exec env OPENCODE_CLI_CONFIG_CONTENT='…' <opencode> [--session id]"`，
+     * Windows 用 `cmd.exe /c "set OPENCODE_CLI_CONFIG_CONTENT=… && <opencode> [--session id]"`。
      */
     internal fun command(executable: String, sessionId: String? = null): List<String> {
         val opencode = opencodeCommand(executable, sessionId)
@@ -67,29 +66,27 @@ internal object TerminalLauncher {
         if (path.any { it.isWhitespace() }) "'" + path.replace("'", "'\\''") + "'" else path
 
     /**
-     * 创建一个 OpenCode 终端 tab。
+     * 在本工具窗的 `ContentManager` 里创建一个 OpenCode 终端 tab。
      *
-     * @param contentManager 为 null 时加到 Terminal 工具窗；传自定义 `ContentManager` 时加到那个工具窗里
-     *                       （此时必须 `focus = false`，否则 Terminal 插件会去激活它自己的工具窗）
+     * `requestFocus = false` 必须保持：否则 Terminal 插件会去激活它自己的工具窗。
      */
     fun createTab(
         project: Project,
         workingDirectory: String,
-        contentManager: ContentManager?,
-        focus: Boolean,
+        contentManager: ContentManager,
         executable: String?,
         sessionId: String?,
-        tabName: String = TAB_NAME,
+        tabName: String,
     ): TerminalToolWindowTab {
         val builder = TerminalToolWindowTabsManager.getInstance(project)
             .createTabBuilder()
             .workingDirectory(workingDirectory)
             .shellCommand(command(executable ?: "opencode", sessionId))
             .tabName(tabName)
-            .requestFocus(focus)
+            .requestFocus(false)
             .closeOnProcessTermination(true)
             .restoreOnProjectReopen(false)
-        if (contentManager != null) builder.contentManager(contentManager)
+        builder.contentManager(contentManager)
         return builder.createTab()
     }
 }

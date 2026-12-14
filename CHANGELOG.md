@@ -6,22 +6,36 @@
 
 ## [2.0.6] - 2026-12-15
 
-### Changed
+### Added
 
-- **改为纯 TUI 终端模式**：删除 JCEF 内嵌 Web UI 与全部浏览器逻辑；在 IDE 终端里运行 `opencode`（不传 `--continue`，
-  该 flag 在 opencode 2.5.1 有上游 bug）。TUI 是纯文本渲染，流畅度与原生终端一致（JCEF OSR 流式输出时明显掉帧）
-- **右侧 OpenCode 工具窗**（id `OpenCodeWeb`、标题 `OpenCode`、沿用原 `ocw.svg` 图标）：里面不再是 Web UI，
-  而是直接承载 OpenCode TUI 终端 tab；窗口第一次真正显示时才解析环境并启动
-- **`Cmd+2` / `Alt+2` 开关工具窗**（照 Air）：`ToggleOpenCodeToolWindowAction` 继承平台
-  `ActivateToolWindowAction` + `ActionPromoter`；首次启动接管 Bookmarks 的快捷键并弹通知
-  `Got It` / `Revert`（改 active keymap，状态存 `opencodeTui.xml`；卸载后可在 Keymap 里恢复 Bookmarks 的 Cmd+2）；
-  ActionPromoter 同时压掉 Air 的 `air.threads`，所以 Air 启用时 Cmd+2 仍归本插件
+- **工具窗首页全部会话列表（带搜索）**：后台执行 `opencode session list -n 100000 --format json`
+  （CLI 默认只返回 100 条，传大 `-n` 取全部；按 `updated` 倒序）；搜索框按标题/会话 ID 过滤，标题行显示数量；
+  点击会话 → 在工具窗新开 `opencode --session <id>` 终端 tab（tab 名取会话标题前 20 字）；`New session` → 普通 `opencode`
+- **工具窗内终端 tab 可关闭**（`canCloseContents="true"` + `content.isCloseable = true`），Sessions 列表页常驻
+- **会话列表每行支持直接删除**：行右侧删除按钮执行 `opencode session delete <id>`，成功后立即从列表移除
 - **`OpenCode TUI Onboard` action**（Tools 菜单 / Find Action）：可随时重新唤出 Got It / Revert 提示，
   重新选择 Cmd+2 归 OpenCode 还是 Bookmarks
 - **注册 Terminal 的 `terminalAgentProvider`**：Terminal 工具窗"新建会话"下拉直接出现 OpenCode
   （与内置 Claude Code / Codex / Junie 同一机制）
-- **不做服务检测/端口探测/HTTP API**：删除 `service.json` 读取、`/api/session` 查询、`HttpHelper` 与 Gson 依赖；
-  连接/拉起共享后台服务全部交给 `opencode` CLI（`ServerConnection.resolve`，绝不传 `--standalone`）
+
+### Changed
+
+- **改为纯 TUI 终端模式**：删除 JCEF 内嵌 Web UI 与全部浏览器逻辑；在 IDE 终端里运行 `opencode`
+  （不传 `--continue`，该 flag 在 opencode 2.5.1 有上游 bug）。TUI 是纯文本渲染，流畅度与原生终端一致
+- **右侧 OpenCode 工具窗**（id `OpenCodeWeb`、标题 `OpenCode`、沿用原 `ocw.svg` 图标）：首页是 Sessions 列表，
+  终端在一个工具窗里以 tab 形式打开；窗口第一次真正显示时才后台刷新会话列表
+- **关闭 TUI 自带的二级 tab 条**：启动时通过 `OPENCODE_CLI_CONFIG_CONTENT='{"tabs":{"mode":"off"}}'` 关掉
+  opencode TUI 的会话 tab 条（外层工具窗已经统一管理 tab），不改用户全局配置
+- **`Cmd+2` / `Alt+2` 开关工具窗**：`ToggleOpenCodeToolWindowAction` 继承平台 `ActivateToolWindowAction` +
+  `ActionPromoter`，只在按键同时命中本工具窗 action 时压掉 Bookmarks 的 `ActivateBookmarksToolWindow` 与 Air 的 `air.threads` 激活 action，不碰 Bookmarks 的其他快捷键或其他 action；
+  keymap 接管只改 Bookmarks，不动 Air
+- **快捷键接管只处理这一个快捷键、且只从 Bookmarks 拿**：`OpenCodeShortcutTakeover` 只检查 Mac `Cmd+2` /
+  其它 `Alt+2`（`plugin.xml` 用 `replace-all` 保证 Mac 上本插件只有 Cmd+2、没有默认 Alt+2）；首次接管弹通知 `Got It` / `Revert`。`Revert` 会**完全还原**：只移除本插件 action 的这一个键、
+  把它还给 Bookmarks，并持久记录 `reverted`（之后切 keymap / 重启不再自动接管；切 keymap 时也会清掉本插件的这个键，
+  `ActionPromoter` 在 `reverted` 时反过来压制本插件 action，让 Bookmarks/Air 按原样获胜）
+- **不做服务检测/端口探测/HTTP API**：删除 `service.json` 读取、`/api/session` 查询与 `HttpHelper`；
+  Gson 仅保留用于解析 `opencode session list --format json`；连接/拉起共享后台服务全部交给 `opencode` CLI
+  （`ServerConnection.resolve`，绝不传 `--standalone`）
 - **可执行文件解析**：用平台 `TerminalAgentResolver.resolveLaunchSpec(project, "opencode")`
   （与 Terminal 插件/Air 同一套：已知安装目录 + 登录 shell PATH），失败才退回 `opencode`
 - 依赖从 `com.intellij.modules.jcef` 换成 `org.jetbrains.plugins.terminal`；版本 → 2.0.6
@@ -30,7 +44,8 @@
 ### Removed
 
 - JCEF 宿主与全部浏览器相关逻辑（`MyToolWindow` / `WebUiBrowser` / `BrowserContextMenu` / 键盘桥接 / `?auth_token=` 构造）
-- 5s 服务核对、掉线占位、右键 Reload 补 token、会话查询与注册文件解析（`service/`、`utils/`、Gson 依赖）
+- 5s 服务核对、掉线占位、右键 Reload 补 token、HTTP 会话查询与注册文件解析（`service/`、`utils/`、旧 HTTP 测试）
+- 多余的 `Open OpenCode in Terminal` action
 
 ## [3.0.0] - 2026-12-14
 

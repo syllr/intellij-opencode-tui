@@ -55,6 +55,34 @@ internal object OpenCodeSessions {
         }
     }
 
+    /** 用 CLI 删除一个会话（`opencode session delete <id>`）；成功返回 true。 */
+    fun deleteSession(workingDirectory: String, executable: String?, sessionId: String): Boolean {
+        val exe = executable?.takeIf { it.isNotBlank() } ?: "opencode"
+        return try {
+            val process = ProcessBuilder(exe, "session", "delete", sessionId)
+                .directory(File(workingDirectory))
+                .redirectErrorStream(true)
+                .start()
+            val finished = process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            if (!finished) {
+                process.destroyForcibly()
+                thisLogger().warn("[OpenCodeSessions] delete session timed out: $sessionId")
+                return false
+            }
+            val output = process.inputStream.bufferedReader().use { it.readText() }
+            val ok = process.exitValue() == 0
+            if (ok) {
+                thisLogger().info("[OpenCodeSessions] deleted session $sessionId")
+            } else {
+                thisLogger().warn("[OpenCodeSessions] delete session $sessionId failed (${process.exitValue()}): ${output.take(200)}")
+            }
+            ok
+        } catch (e: Exception) {
+            thisLogger().warn("[OpenCodeSessions] delete session $sessionId failed: ${e.message}", e)
+            false
+        }
+    }
+
     /** 按标题/会话 ID 过滤（大小写不敏感）；空查询返回全部。 */
     internal fun filter(sessions: List<OpenCodeSession>, query: String): List<OpenCodeSession> {
         val q = query.trim()

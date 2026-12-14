@@ -20,13 +20,13 @@ IntelliJ Platform 插件（Kotlin）：在 IDE 的 **OpenCode 工具窗口** / T
 
 | 目录 | 文件 | 职责 |
 | --- | --- | --- |
-| `terminal/` | `TerminalLauncher` / `OpenCodeTerminalAgent` / `OpenCodeSessions` | 解析可执行文件、查最新会话、拼命令、建终端 tab；注册 `terminalAgentProvider` |
+| `terminal/` | `TerminalLauncher` / `OpenCodeTerminalAgent` / `OpenCodeSessions` | 解析可执行文件、查会话列表、拼命令、建终端 tab；注册 `terminalAgentProvider` |
 | `toolWindow/` | `OpenCodeToolWindowFactory` / `SessionsPanel` | 右侧 OpenCode 工具窗：首页是全部会话列表（带搜索），点击开 TUI 终端 tab |
 | `actions/` | `ToggleOpenCodeToolWindowAction` / `OpenCodeTuiOnboardingAction` | Cmd+2 开关工具窗；Tools 菜单唤出 onboarding 提示 |
 | `shortcuts/` | `OpenCodeShortcutTakeover` / `OpenCodeShortcutSettings` / `OpenCodeShortcutStartupListener` | 照 Air 的做法接管 Cmd+2：改 active keymap + Got It/Revert 通知 |
 | 资源 | `META-INF/plugin.xml` / `icons/ocw.svg` | 注册工具窗 / action / terminalAgentProvider；工具窗图标 |
 
-测试在 `src/test/kotlin/.../`：只测终端命令拼接（纯函数）。真机验证 `./gradlew runIde`。
+测试在 `src/test/kotlin/.../`：只测终端命令拼接、会话 JSON 解析/过滤（纯函数）。真机验证 `./gradlew runIde`。
 
 ## HARD RULES
 
@@ -52,14 +52,15 @@ IntelliJ Platform 插件（Kotlin）：在 IDE 的 **OpenCode 工具窗口** / T
 
 - **不内嵌浏览器**：不要重新引入 JCEF；TUI 交给 Terminal 插件（`TerminalToolWindowTabsManager.createTabBuilder()`）
 - **工具窗口**：id `OpenCodeWeb`，标题 `OpenCode`（`toolWindow.setTitle/setStripeTitle`），图标 `/icons/ocw.svg`；
-  内容在项目打开时创建，但**只有窗口真正显示时才**解析环境并建终端
+  内容在项目打开时创建，但**只有窗口真正显示时才**刷新会话列表/建终端
 - **可执行文件解析**：用平台 `TerminalAgentResolver.resolveLaunchSpec(project, TerminalAgent.AgentKey("opencode"))`
   （与 Terminal 插件/Air 同一套：已知安装目录 + 登录 shell PATH），后台线程调用，取 `command.firstOrNull()`；
   失败才退回 `opencode`
 - **工具窗首页是会话列表**（`SessionsPanel`）：每次列表显示时后台执行
   `opencode session list -n 100000 --format json`（`ProcessBuilder`，10s 超时；CLI 默认只有 100 条，传大 `-n` 取全部），
   按 `updated` 倒序，过滤 `id` 不是 `ses…` 开头的；搜索框按标题/ID 过滤；
-  点击某条 → 在本工具窗 ContentManager 新开终端 tab `opencode --session <id>`（tab 名取会话标题前 20 字）；
+  点击某条 → 在本工具窗 ContentManager 新开终端 tab `opencode --session <id>`（tab 名取会话标题前 20 字，可关闭）；
+  每行右侧删除按钮 → `opencode session delete <id>`（`OpenCodeSessions.deleteSession`，成功后从列表移除，失败弹通知）；
   `New session` 链接 → 普通 `opencode`
 - **列表数据**：`OpenCodeSessions.allSessions()` 返回 `OpenCodeSession(id,title,updated)`；CLI 不可用/空列表
   时显示 `No sessions in this project yet`，但 `New session` 仍可点
@@ -70,20 +71,24 @@ IntelliJ Platform 插件（Kotlin）：在 IDE 的 **OpenCode 工具窗口** / T
 - **终端 agent 注册**：`org.jetbrains.plugins.terminal.terminalAgentProvider` 返回 `TerminalAgent`
   （`agentKey=opencode`、`binaryName=opencode`、icon `/icons/ocw.svg`、已知目录 `$HOME/.opencode/bin` 等），
   Terminal 的"新建会话"下拉里能看到 OpenCode
-- **工具窗内建 tab**：`createTabBuilder().contentManager(toolWindow.contentManager).requestFocus(false)`；
-  传自定义 ContentManager 时 `requestFocus` 必须 false，否则 Terminal 插件会去激活它自己的工具窗
+- **工具窗内建 tab**：`TerminalLauncher.createTab` 用 `createTabBuilder().contentManager(toolWindow.contentManager).requestFocus(false)`；
+  `requestFocus` 必须 false，否则 Terminal 插件会去激活它自己的工具窗；`canCloseContents="true"`，终端 tab 可关闭
 - **快捷键开关工具窗**：`ToggleOpenCodeToolWindowAction` 继承 `ActivateToolWindowAction("OpenCodeWeb")` +
-  `ActionPromoter`（压掉 `Bookmarks` 与 Air 的 `air.threads`，所以 Air 启用时 Cmd+2 仍归我们）；`plugin.xml` 声明 `$default: alt 2`、
-  `Mac OS X / 10.5+: meta 2 replace-all`，action id `ActivateOpenCodeWebToolWindow`
-- **快捷键接管（照 Air）**：`OpenCodeShortcutTakeover` 在 `appStarted` / active keymap 变化时，如果本插件
-  action 与 Bookmarks 抢同一个键 → `editableActiveKeymap()`（不可改时派生 `<name> copy`）→ 把该键从
-  Bookmarks 移除；首次弹通知 `Got It` / `Revert`（`Got It` 只记 answered；`Revert` 把键还给 Bookmarks +
-  给本插件 action 写空绑定）；状态存 `options/opencodeTui.xml`（`OpenCodeShortcutSettings`）
-- **卸载/禁用不会自动还原 keymap**（和 Air 一样）：用户需在 `Settings | Keymap` 里给
+  `ActionPromoter`，只在本次按键同时命中本工具窗 action 时压掉 `ActivateBookmarksToolWindow` 与 Air 的 `air.threads` 激活 action，不碰 Bookmarks 的其他快捷键或其他 action（keymap 接管只改 Bookmarks，不动 Air）；
+  `plugin.xml` 声明 `$default: alt 2`、`Mac OS X / 10.5+: meta 2 replace-all`（`replace-all` 只清掉本插件 action 自己的默认键，保证 Mac 上只有 Cmd+2 没有 Alt+2，不影响其他 action），action id `ActivateOpenCodeWebToolWindow`
+- **快捷键接管（照 Air，但只接管一个键）**：`OpenCodeShortcutTakeover` 在 `appStarted` / active keymap 变化时，
+  只检查 `takeoverShortcut()`（Mac `Cmd+2` / 其它 `Alt+2`）：如果本插件 action 和 Bookmarks 都绑定了它 →
+  `editableActiveKeymap()`（不可改时派生 `<name> copy`）→ **只把这个快捷键**从 `ActivateBookmarksToolWindow` 移除；
+  首次弹通知 `Got It` / `Revert`。`Got It` 保留并记录 `answered=true, reverted=false`；
+  `Revert` 完全还原：只从本插件 action 移除这一个键、把它还给 Bookmarks，并记录 `reverted=true`
+  （之后切 keymap / 重启不再自动接管；切到别的 keymap 时 `applyTakeover` 也会清掉本插件的这个键，
+  `ActionPromoter` 在 `reverted` 时反过来压掉本插件 action，让 Bookmarks/Air 按原样竞争）。
+  状态存 `options/opencodeTui.xml`（`OpenCodeShortcutSettings`）
+- **卸载/禁用不会自动还原 keymap**（和 Air 一样，仅限 Got It 后）：用户需在 `Settings | Keymap` 里给
   "Activate Bookmarks Tool Window" 恢复 Cmd+2 / Reset Shortcuts
 - **手动唤出提示**：`OpenCodeTuiOnboardingAction`（Tools 菜单 **OpenCode TUI Onboard**）调用
   `OpenCodeShortcutTakeover.showNotice()`，不受 `answered/noticeShown` 限制；Got It 会确保接管生效，
-  Revert 会把快捷键还给 Bookmarks 并禁用本插件快捷键
+  Revert 会完全还原并把快捷键还给 Bookmarks
 - **兼容性**：插件 id 保持 `com.shenyuanlaolarou.opencodewebui`（Marketplace 升级靠它，**永远不要改**）；
   显示名 `opencode-tui`
 

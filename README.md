@@ -20,16 +20,23 @@
 ## 使用
 
 - **快捷键**：`Cmd+2`（Mac）/ `Alt+2`（其它平台）打开或关闭 OpenCode 工具窗口（Find Action 里显示为 `OpenCode ⌘2`）
+  - 只覆盖 Bookmarks 的这一个快捷键（`Cmd+2` / `Alt+2`），不改 Bookmarks 的其它快捷键
+    （ActionPromoter 只在按键同时命中本插件的快捷键时，压掉 Bookmarks 与 Air 的 `air.threads` 激活 action；
+    keymap 接管只改 Bookmarks，不动 Air 的快捷键）
   - 首次会弹通知："OpenCode now opens with ⌘2 instead of Bookmarks" —— 点 **Got It** 保留，点 **Revert**
-    把 Cmd+2 还给 Bookmarks 并禁用本插件的快捷键
-  - 和 Air 一样，这会修改当前 keymap（必要时派生出 `xxx copy`）；**卸载插件不会自动还原**，
+    **完全还原**：只移除本插件 action 上的这一个快捷键、把 `Cmd+2`/`Alt+2` 还给 Bookmarks，并持久记录 `reverted`，
+    之后切换 keymap 或重启 IDE 都不会再自动接管
+  - 本插件每个平台只占一个快捷键（Mac 仅 `Cmd+2`，其他平台仅 `Alt+2`）
+  - Got It 和 Air 一样会修改当前 keymap（必要时派生出 `xxx copy`）；**卸载插件不会自动还原**，
     在 `Settings | Keymap` 里给 "Activate Bookmarks Tool Window" 恢复 Cmd+2 即可
   - 之后想改主意：`Tools | OpenCode TUI Onboard`（或 Find Action 搜同名）可以随时重新唤出这个提示，
     重新选 Got It / Revert
-- **工具窗口**：右侧栏 **OpenCode** 图标 → 先看到 **Sessions** 列表（当前项目最近 10 条会话，按最近使用排序）
-  - 点某条会话 → 在本工具窗新开终端 tab，执行 `opencode --session <id>`
-  - 点 `+ New session` → 执行普通 `opencode`
-  - 列表数据来自 `opencode session list -n 10 --format json`（CLI 自己处理服务发现/后台服务）
+- **工具窗口**：右侧栏 **OpenCode** 图标 → 先看到 **Sessions** 列表（当前项目全部会话，按最近使用排序）
+  - 顶部搜索框按标题/会话 ID 过滤；标题行显示 `All sessions (N)` / `x of N sessions`
+  - 点某条会话 → 在本工具窗新开终端 tab，执行 `opencode --session <id>`；终端 tab 可关闭，Sessions 页常驻
+  - 每条会话右侧有删除按钮 → 直接执行 `opencode session delete <id>` 并刷新列表
+  - 点 `New session` → 执行普通 `opencode`
+  - 列表数据来自 `opencode session list -n 100000 --format json`（CLI 默认只返回 100 条，传大 `-n` 取全部；CLI 自己处理服务发现/后台服务）
   - 启动时通过 `OPENCODE_CLI_CONFIG_CONTENT='{"tabs":{"mode":"off"}}'` 关掉 TUI 自带的二级会话 tab 条（外层工具窗已经有 tab）
   - 不传 `--continue`：opencode 2.5.1 的 `--continue` 有上游 bug，会用占位 sessionID `dummy` 触发 schema 报错
 - **Terminal 工具窗** → 新建会话下拉 → **OpenCode**（普通 `opencode`）
@@ -41,7 +48,7 @@
 
 - 渲染交给 IDE 自带终端，TUI 是纯文本，流畅度与原生终端一致
 - 服务发现、共享后台服务、认证/更新全部由 `opencode` CLI 自己处理
-- 插件只剩「解析可执行文件 + 用 `opencode session list` 查最新会话 + 开终端」，没有任何 HTTP/浏览器逻辑
+- 插件只剩「解析可执行文件 + 用 `opencode session list` 查会话列表 + 开终端」，没有任何 HTTP/浏览器逻辑
 
 ### 可执行文件怎么找
 
@@ -55,9 +62,10 @@
 
 > **Note:** This is an unofficial plugin for OpenCode, maintained by the community and not affiliated with OpenCode.
 
-Opens the OpenCode TUI in the JetBrains IDE: a dedicated OpenCode tool window hosts an `opencode`
-terminal tab, with a Cmd+2 toggle and an `OpenCode TUI Onboard` action for the shortcut onboarding prompt.
-The plugin also registers OpenCode as a Terminal agent so it appears in the Terminal "New Session" menu.
+Opens the OpenCode TUI in the JetBrains IDE: a dedicated OpenCode tool window lists the project's sessions
+(with search) and opens the chosen session in an `opencode` terminal tab, with a Cmd+2 toggle and an
+`OpenCode TUI Onboard` action for the shortcut onboarding prompt. The plugin also registers OpenCode as a
+Terminal agent so it appears in the Terminal "New Session" menu.
 
 Requires IntelliJ Platform 2026.3+ and OpenCode 2.x installed locally. The plugin resolves the `opencode`
 executable via the platform terminal agent resolver and never starts a private (`--standalone`) server.

@@ -20,16 +20,18 @@ import java.awt.event.KeyEvent
 import javax.swing.KeyStroke
 
 /**
- * 照 Air 的做法接管 Cmd+2（Mac）/ Alt+2（其它平台）：
+ * 接管 Cmd+2（Mac）/ Alt+2（其它平台）这一个快捷键，keymap 层面只和 Bookmarks 竞争：
  *
- * 1. 启动（以及切换 keymap）时，如果当前 keymap 里本插件 action 的快捷键和 `Bookmarks` 冲突：
+ * 1. 启动（以及切换 keymap）时，如果当前 keymap 里本插件 action 和 `Bookmarks` 都绑定了这一个快捷键：
  *    - 把当前 keymap 变成可编辑（内置 scheme 会派生成 `<name> copy`）
- *    - 把该快捷键从 `ActivateBookmarksToolWindow` 上删掉（写空绑定）
+ *    - 只把这一个快捷键从 `ActivateBookmarksToolWindow` 上删掉（Bookmarks 的其它快捷键不动）
  * 2. 首次接管时弹通知（Got It / Revert）：
- *    - Got It → 记录 answered，保留 keymap 改动
- *    - Revert → 把快捷键还给 Bookmarks，并给本插件 action 写空绑定（之后重启也不再抢），记录 answered
+ *    - Got It → 保留 keymap 改动，记录 answered
+ *    - Revert → 只删掉本插件 action 上的这一个快捷键、把快捷键还给 Bookmarks，并持久记录 `reverted`；
+ *      之后切换 keymap 或重启 IDE 都不会再自动接管（切到别的 keymap 时也会清掉本插件这个键）
  *
- * 和 Air 一样，这会修改用户 keymap 文件；卸载插件后需要在 Settings | Keymap 里手动把
+ * keymap 接管不碰 Air 或任何其他 action 的快捷键（Air 的冲突只在 ActionPromoter 层压制）。
+ * 和 Air 一样，Got It 会修改用户 keymap 文件；卸载插件后需要在 Settings | Keymap 里手动把
  * "Activate Bookmarks Tool Window" 的快捷键恢复回来。
  */
 class OpenCodeShortcutTakeover {
@@ -66,18 +68,30 @@ class OpenCodeShortcutTakeover {
     private fun applyTakeover() {
         if (applying) return
         val active = KeymapManagerEx.getInstanceEx().activeKeymap
-        val ourShortcuts = active.getShortcuts(OPENCODE_ACTION_ID).toSet()
-        val prevShortcuts = active.getShortcuts(BOOKMARKS_ACTION_ID).toSet()
-        val shared = ourShortcuts.intersect(prevShortcuts)
-        if (ourShortcuts.isEmpty() || shared.isEmpty()) return
+        val shortcut = takeoverShortcut()
+        if (settings().state.reverted) {
+            // Revert 后切换 keymap 时，本插件默认快捷键会重新出现；把本插件这一个键清掉，Bookmarks 不动。
+            if (shortcut !in active.getShortcuts(OPENCODE_ACTION_ID)) return
+            applying = true
+            try {
+                val editable = editableActiveKeymap()
+                removeOwnShortcut(editable, shortcut)
+                log.info("[ShortcutTakeover] kept reverted: removed ${shortcutLabel()} from OpenCode in keymap=${editable.presentableName}")
+            } catch (e: Exception) {
+                log.warn("[ShortcutTakeover] reverted cleanup failed: ${e.message}", e)
+            } finally {
+                applying = false
+            }
+            return
+        }
+        if (shortcut !in active.getShortcuts(OPENCODE_ACTION_ID)) return
+        if (shortcut !in active.getShortcuts(BOOKMARKS_ACTION_ID)) return
 
         applying = true
         try {
             val editable = editableActiveKeymap()
-            for (shortcut in shared) {
-                editable.removeShortcut(BOOKMARKS_ACTION_ID, shortcut)
-            }
-            log.info("[ShortcutTakeover] took over ${shared.size} shortcut(s) in keymap=${editable.presentableName}")
+            removeTakeoverShortcutFromBookmarks(editable, shortcut)
+            log.info("[ShortcutTakeover] took over ${shortcutLabel()} from Bookmarks in keymap=${editable.presentableName}")
             maybeShowNotice()
         } catch (e: Exception) {
             log.warn("[ShortcutTakeover] failed to take over shortcut: ${e.message}", e)
@@ -91,7 +105,7 @@ class OpenCodeShortcutTakeover {
         if (!force && (settings.state.answered || settings.state.noticeShown)) return
         settings.state.noticeShown = true
 
-        val shortcutLabel = if (SystemInfoRt.isMac) "⌘2" else "Alt+2"
+        val shortcutLabel = shortcutLabel()
         val notification = NotificationGroupManager.getInstance()
             .getNotificationGroup("OpenCode")
             .createNotification(
@@ -111,22 +125,15 @@ class OpenCodeShortcutTakeover {
         log.info("[ShortcutTakeover] notice shown (force=$force)")
     }
 
-    /** Got It：确保 Cmd+2 归本插件（从 Bookmarks 移除；如果之前 Revert 过也重新加上）。 */
+    /** Got It：确保这一个快捷键归本插件（只从 Bookmarks 移除它；如果之前 Revert 过也重新加上）。 */
     private fun accept() {
         try {
-            val editable = editableActiveKeymap()
-            val shortcut = takeoverShortcut()
-            if (shortcut in editable.getShortcuts(BOOKMARKS_ACTION_ID)) {
-                editable.removeShortcut(BOOKMARKS_ACTION_ID, shortcut)
-            }
-            if (shortcut !in editable.getShortcuts(OPENCODE_ACTION_ID)) {
-                editable.addShortcut(OPENCODE_ACTION_ID, shortcut)
-            }
+            ensureTakeoverShortcut(editableActiveKeymap(), takeoverShortcut())
+            settings().state.reverted = false
+            settings().state.answered = true
+            log.info("[ShortcutTakeover] accepted; answered=true reverted=false")
         } catch (e: Exception) {
             log.warn("[ShortcutTakeover] accept failed: ${e.message}", e)
-        } finally {
-            settings().state.answered = true
-            log.info("[ShortcutTakeover] accepted; answered=true")
         }
     }
 
@@ -135,23 +142,22 @@ class OpenCodeShortcutTakeover {
         return KeyboardShortcut(KeyStroke.getKeyStroke(KeyEvent.VK_2, modifiers), null)
     }
 
-    /** Revert：把快捷键还给 Bookmarks，并给本插件 action 写空绑定（禁用它）。*/
+    private fun shortcutLabel(): String = if (SystemInfoRt.isMac) "⌘2" else "Alt+2"
+
+    /**
+     * 完全 Revert：
+     * - 只删掉本插件 action 上的这一个快捷键（用户绑的其他快捷键不动）
+     * - 只把这一个快捷键还给 Bookmarks
+     * - 持久记录 reverted，之后切换 keymap / 重启不再自动接管
+     */
     private fun revert() {
         try {
-            val editable = editableActiveKeymap()
-            val ourShortcuts = editable.getShortcuts(OPENCODE_ACTION_ID)
-            for (shortcut in ourShortcuts) {
-                editable.removeShortcut(OPENCODE_ACTION_ID, shortcut)
-            }
-            val shortcut = takeoverShortcut()
-            if (shortcut !in editable.getShortcuts(BOOKMARKS_ACTION_ID)) {
-                editable.addShortcut(BOOKMARKS_ACTION_ID, shortcut)
-            }
+            restoreShortcutToBookmarks(editableActiveKeymap(), takeoverShortcut())
+            settings().state.reverted = true
+            settings().state.answered = true
+            log.info("[ShortcutTakeover] reverted; answered=true reverted=true")
         } catch (e: Exception) {
             log.warn("[ShortcutTakeover] revert failed: ${e.message}", e)
-        } finally {
-            settings().state.answered = true
-            log.info("[ShortcutTakeover] reverted; answered=true")
         }
     }
 
@@ -167,5 +173,37 @@ class OpenCodeShortcutTakeover {
         manager.schemeManager.addScheme(copy)
         manager.setActiveKeymap(copy)
         return copy
+    }
+
+    internal companion object {
+        /** 只从 Bookmarks 移除这一个快捷键，不碰 Bookmarks 的其他快捷键或其他 action。 */
+        internal fun removeTakeoverShortcutFromBookmarks(keymap: Keymap, shortcut: Shortcut) {
+            if (shortcut in keymap.getShortcuts(BOOKMARKS_ACTION_ID)) {
+                keymap.removeShortcut(BOOKMARKS_ACTION_ID, shortcut)
+            }
+        }
+
+        /** Got It：确保只有这一个快捷键归本插件，且只从 Bookmarks 移除它。 */
+        internal fun ensureTakeoverShortcut(keymap: Keymap, shortcut: Shortcut) {
+            removeTakeoverShortcutFromBookmarks(keymap, shortcut)
+            if (shortcut !in keymap.getShortcuts(OPENCODE_ACTION_ID)) {
+                keymap.addShortcut(OPENCODE_ACTION_ID, shortcut)
+            }
+        }
+
+        /** 只移除本插件 action 的这一个快捷键。 */
+        internal fun removeOwnShortcut(keymap: Keymap, shortcut: Shortcut) {
+            if (shortcut in keymap.getShortcuts(OPENCODE_ACTION_ID)) {
+                keymap.removeShortcut(OPENCODE_ACTION_ID, shortcut)
+            }
+        }
+
+        /** Revert：只移除本插件 action 的这一个快捷键，并把这一个快捷键还给 Bookmarks。 */
+        internal fun restoreShortcutToBookmarks(keymap: Keymap, shortcut: Shortcut) {
+            removeOwnShortcut(keymap, shortcut)
+            if (shortcut !in keymap.getShortcuts(BOOKMARKS_ACTION_ID)) {
+                keymap.addShortcut(BOOKMARKS_ACTION_ID, shortcut)
+            }
+        }
     }
 }

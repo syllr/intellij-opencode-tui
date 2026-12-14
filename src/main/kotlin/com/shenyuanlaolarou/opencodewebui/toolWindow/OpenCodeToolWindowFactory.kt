@@ -7,7 +7,7 @@ import com.intellij.openapi.wm.ToolWindowFactory
 import com.intellij.ui.content.ContentFactory
 
 /**
- * 右侧 OpenCode 工具窗口：首页是当前项目最近 10 条会话的列表，点击后在同一个工具窗里开 TUI 终端。
+ * 右侧 OpenCode 工具窗口：首页是当前项目全部会话的列表（带搜索），点击后在同一个工具窗里开 TUI 终端。
  *
  * 不内嵌 Web UI、不读 `service.json`、不做端口探测；会话列表和终端启动都由 `opencode` CLI 自己完成。
  */

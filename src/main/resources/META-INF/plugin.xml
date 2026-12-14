@@ -32,14 +32,14 @@
         <!-- 快捷键接管通知（Got It / Revert） -->
         <notificationGroup id="OpenCode" displayType="BALLOON" isLogByDefault="true"/>
 
-        <!-- 快捷键冲突时压掉 Bookmarks 的激活 action -->
+        <!-- 快捷键冲突时压掉 Bookmarks / Air air.threads 的激活 action；Revert 后让它们按原样获胜 -->
         <actionPromoter implementation="com.shenyuanlaolarou.opencodewebui.actions.ToggleOpenCodeToolWindowAction" order="first"/>
 
-        <!-- 右侧工具窗口：里面直接是 opencode TUI 终端（不是 Web UI） -->
+        <!-- 右侧工具窗口：会话列表 + opencode TUI 终端 tab（不是 Web UI） -->
         <toolWindow id="OpenCodeWeb" anchor="right" icon="/icons/ocw.svg" canCloseContents="true"
                     factoryClass="com.shenyuanlaolarou.opencodewebui.toolWindow.OpenCodeToolWindowFactory"/>
 
-        <!-- 快捷键接管状态（answered / noticeShown） -->
+        <!-- 快捷键接管状态（answered / noticeShown / reverted） -->
         <applicationService serviceImplementation="com.shenyuanlaolarou.opencodewebui.shortcuts.OpenCodeShortcutSettings"/>
         <applicationService serviceImplementation="com.shenyuanlaolarou.opencodewebui.shortcuts.OpenCodeShortcutTakeover"/>
     </extensions>
