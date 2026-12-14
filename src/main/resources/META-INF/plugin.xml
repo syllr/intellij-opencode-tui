@@ -5,10 +5,17 @@
     <vendor email="shenyuanlaolarou@users.noreply.github.com" url="https://github.com/syllr/intellij-opencode-web">shenyuanlaolarou</vendor>
 
     <depends>com.intellij.modules.platform</depends>
-
-    <resource-bundle>messages.MyBundle</resource-bundle>
+    <!-- 2026.3 起 JCEF 是 bundled plugin；内嵌 Web UI 依赖它 -->
+    <depends>com.intellij.modules.jcef</depends>
 
     <actions>
+
+        <!-- 打开/聚焦工具窗口。**故意不绑默认快捷键**：留给用户在 Settings | Keymap 里自己绑，
+             免得和用户 keymap 或其它插件抢键（v1 曾绑 Ctrl+\ / Cmd+\，后来删除） -->
+        <action id="com.shenyuanlaolarou.opencodewebui.OpenToolWindow"
+                class="com.shenyuanlaolarou.opencodewebui.actions.OpenToolWindowAction"
+                text="Open OpenCode Web UI"
+                description="Open or focus the OpenCodeWeb tool window (no default shortcut; bind one in Settings | Keymap)"/>
 
         <!-- Copy as Prompt - 在编辑器右键菜单添加选项 -->
         <action id="com.shenyuanlaolarou.opencodewebui.CopyAsPrompt"
@@ -22,8 +29,8 @@
     </actions>
 
     <extensions defaultExtensionNs="com.intellij">
-        <toolWindow factoryClass="com.shenyuanlaolarou.opencodewebui.toolWindow.MyToolWindowFactory" id="OpenCodeWeb" anchor="right" icon="/icons/ocw.svg" displayName="OpenCodeWeb"/>
-        <notificationGroup id="com.shenyuanlaolarou.opencodewebui.OpenCodeWeb"
-                           displayType="BALLOON"/>
+        <!-- 右侧工具窗口：内嵌 opencode 自己的 Web UI（JCEF），不做 Swing 自建面板 -->
+        <toolWindow factoryClass="com.shenyuanlaolarou.opencodewebui.toolWindow.MyToolWindowFactory"
+                    id="OpenCodeWeb" anchor="right" icon="/icons/ocw.svg" displayName="OpenCodeWeb"/>
     </extensions>
 </idea-plugin>

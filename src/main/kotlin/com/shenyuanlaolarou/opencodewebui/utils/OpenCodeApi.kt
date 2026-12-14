@@ -1,234 +1,111 @@
 package com.shenyuanlaolarou.opencodewebui.utils
 
-import com.shenyuanlaolarou.opencodewebui.HEALTH_CHECK_INITIAL_DELAY_MS
-import com.shenyuanlaolarou.opencodewebui.HEALTH_CHECK_POLL_INTERVAL_MS
-import com.shenyuanlaolarou.opencodewebui.HEALTH_VERIFY_TIMEOUT_MS
-import com.shenyuanlaolarou.opencodewebui.HTTP_TIMEOUT_MS
-import com.shenyuanlaolarou.opencodewebui.OPENCODE_HOST
-import com.shenyuanlaolarou.opencodewebui.OPENCODE_PORT
 import com.google.gson.JsonParser
 import com.intellij.openapi.diagnostic.thisLogger
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
+import com.shenyuanlaolarou.opencodewebui.SERVICE_PROBE_TIMEOUT_MS
+import com.shenyuanlaolarou.opencodewebui.service.ServiceEndpoint
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
-data class SessionInfo(
-    val id: String,
-    val title: String?,
-    val parentID: String?,
-    val timeCreated: Long?,
-    val summaryAdditions: Int? = null,
-    val summaryDeletions: Int? = null,
-)
-
+/**
+ * opencode v2 API 的最小客户端：**只用一个查询**。
+ *
+ * 插件需要知道两件事——"服务还活着吗"和"这个项目最新的会话是哪个"。在 v2 里它们天然是
+ * 同一个请求：`GET /api/session?directory=<项目目录>&limit=1&order=desc`。
+ * 查得到说明服务活着，查不到（空数组）说明项目还没有会话，请求失败说明服务不可用。
+ * 所以插件不再单独调 `/api/info` 探活，**查询即探活**。
+ *
+ * 只用 `/api/…`（v2 契约）；v1 的 `/global/health`、`/session`、`/event` 一律不用。
+ * 认证：`Authorization: Basic base64("opencode:<password>")`。
+ */
 object OpenCodeApi {
 
-    private fun healthCheckUrl(): String = "http://$OPENCODE_HOST:$OPENCODE_PORT/global/health"
+    /** `location[directory]` 的 URL 编码形式（服务端按这个名字读查询参数）。 */
+    private const val LOCATION_DIRECTORY = "location%5Bdirectory%5D"
 
-    fun isServerPortOpen(timeoutMs: Int = 200): Boolean {
-        val portOk = try {
-            java.net.Socket().use { socket ->
-                socket.connect(java.net.InetSocketAddress(OPENCODE_HOST, OPENCODE_PORT), timeoutMs)
-                true
-            }
-        } catch (_: Exception) {
-            return false
-        }
-        if (!portOk) return false
-        return try {
-            val conn = httpConn(healthCheckUrl(), "GET", connectTimeoutMs = HEALTH_VERIFY_TIMEOUT_MS, readTimeoutMs = HEALTH_VERIFY_TIMEOUT_MS)
-            conn.responseCode == 200
-        } catch (_: Exception) {
-            false
+    /**
+     * 查询某个项目目录下**最近更新**的一条会话。
+     *
+     * @param directory 项目绝对路径；null 时不按目录过滤（返回全局最近一条）
+     * @return `Success(sessionId)` / `Success(null)`（服务活着但该项目没有会话）/
+     *         `Unauthorized`（密码被拒）/ `Unavailable`（连不上）/ `Failure`（接口报错）
+     */
+    fun latestSession(
+        endpoint: ServiceEndpoint,
+        directory: String?,
+        timeoutMs: Int = SERVICE_PROBE_TIMEOUT_MS,
+    ): OpenCodeApiResult<String?> {
+        val headers = mapOf("Authorization" to endpoint.basicAuthorization(), "Accept" to "application/json")
+        val response = HttpHelper.get("${endpoint.baseUrl}/api/session${sessionQuery(directory)}", headers, timeoutMs)
+        return when (response) {
+            is HttpHelper.Response.Ok -> parseLatestSession(response.body)
+            is HttpHelper.Response.Failure -> OpenCodeApiResult.Failure(response.code, response.message)
+            HttpHelper.Response.Unauthorized -> OpenCodeApiResult.Unauthorized
+            HttpHelper.Response.Unreachable -> OpenCodeApiResult.Unavailable
         }
     }
 
-    fun getHealthDirectory(port: Int = OPENCODE_PORT): OpenCodeApiResult<String?> {
-        val url = "http://$OPENCODE_HOST:$port/global/health"
-        return try {
-            val conn = httpConn(url, "GET", connectTimeoutMs = HEALTH_VERIFY_TIMEOUT_MS, readTimeoutMs = HEALTH_VERIFY_TIMEOUT_MS)
-            if (conn.responseCode != 200) {
-                return OpenCodeApiResult.Failure(conn.responseCode, conn.readBodySafe().take(200))
-            }
-            val obj = JsonParser.parseString(conn.readBodySafe()).asJsonObject
-            OpenCodeApiResult.Success(obj.get("directory")?.asString)
-        } catch (e: IOException) {
-            OpenCodeApiResult.Unavailable
-        } catch (e: Exception) {
-            thisLogger().warn("[OpenCodeApi] getHealthDirectory failed: ${e.message}")
-            OpenCodeApiResult.Failure(OpenCodeApiResult.CODE_UNKNOWN_ERROR, e.message ?: "Unknown error")
-        }
-    }
-
-    fun isServerHealthySync(): Boolean {
-        val portOk = try {
-            val socket = java.net.Socket()
-            try {
-                socket.connect(java.net.InetSocketAddress(OPENCODE_HOST, OPENCODE_PORT), HTTP_TIMEOUT_MS)
-                socket.soTimeout = HTTP_TIMEOUT_MS
-                true
-            } finally {
-                socket.close()
-            }
-        } catch (_: Exception) {
-            return false
-        }
-        if (!portOk) return false
-        return try {
-            val conn = httpConn(healthCheckUrl(), "GET", connectTimeoutMs = HTTP_TIMEOUT_MS.toLong(), readTimeoutMs = HTTP_TIMEOUT_MS.toLong())
-            conn.responseCode == 200
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    fun waitForServerHealthy(timeoutMs: Long): Boolean {
-        for (interval in pollIntervals(timeoutMs)) {
-            Thread.sleep(interval)
-            if (isServerHealthySync()) return true
-        }
-        return false
-    }
-
-    internal fun pollIntervals(
-        timeoutMs: Long,
-        initialDelay: Long = HEALTH_CHECK_INITIAL_DELAY_MS,
-        pollInterval: Long = HEALTH_CHECK_POLL_INTERVAL_MS,
-    ): List<Long> {
-        if (timeoutMs <= 0) return emptyList()
-        if (timeoutMs <= initialDelay) return listOf(timeoutMs)
-        val result = mutableListOf(initialDelay)
-        var remaining = timeoutMs - initialDelay
-        while (remaining > 0) {
-            val step = minOf(pollInterval, remaining)
-            result.add(step)
-            remaining -= step
-        }
-        return result
-    }
-
-    fun getSession(sessionID: String): OpenCodeApiResult<SessionInfo> {
-        val url = "http://$OPENCODE_HOST:$OPENCODE_PORT/session/$sessionID"
-        return httpGet(url) { body ->
-            val obj = JsonParser.parseString(body).asJsonObject
-            val time = obj.getAsJsonObject("time")
-            val summary = obj.get("summary")?.takeIf { it.isJsonObject }?.asJsonObject
-            SessionInfo(
-                id = obj.get("id")?.asString ?: sessionID,
-                title = obj.get("title")?.asString,
-                parentID = obj.get("parentID")?.asString,
-                timeCreated = time?.get("created")?.asLong,
-                summaryAdditions = summary?.get("additions")?.asInt,
-                summaryDeletions = summary?.get("deletions")?.asInt,
-            )
-        }
-    }
-
-    private fun buildSessionsUrl(directory: String?): String = buildString {
-        append("http://$OPENCODE_HOST:$OPENCODE_PORT/session")
+    /**
+     * 会话查询的查询串。带项目目录时**两个参数一起发**：
+     *
+     * - `directory=<项目>`：列表过滤，决定返回哪个项目的会话
+     * - `location[directory]=<项目>`：这次请求的默认 location。opencode 的解析顺序是
+     *   `location[directory]` > `x-opencode-directory` 头 > `process.cwd()`
+     *   （`packages/server/src/location.ts`）；解析 location 会
+     *   `project.resolve(directory, { persist: true })`，也就是**会登记/取消归档项目**。
+     *   不带它就会落到服务进程的 cwd——通常是家目录（UI 里显示成 `yutao`），
+     *   等于每 5s 把那个项目"复活"一次。
+     */
+    internal fun sessionQuery(directory: String?): String = buildString {
+        append("?limit=1&order=desc")
         if (directory != null) {
-            append("?directory=").append(URLEncoder.encode(directory, StandardCharsets.UTF_8))
+            val encoded = URLEncoder.encode(directory, StandardCharsets.UTF_8.name())
+            append("&directory=").append(encoded)
+            append("&").append(LOCATION_DIRECTORY).append("=").append(encoded)
         }
     }
 
-    fun getSessions(directory: String? = null): OpenCodeApiResult<List<SessionInfo>> {
-        val url = buildSessionsUrl(directory)
-        return httpGet(url) { body ->
-            val array = JsonParser.parseString(body).asJsonArray
-            array.mapNotNull { element ->
-                val obj = element.asJsonObject
-                if (obj.has("parentID") && !obj.get("parentID").isJsonNull) return@mapNotNull null
-                val title = obj.get("title")?.asString ?: return@mapNotNull null
-                if (title.isBlank()) return@mapNotNull null
-                if (title.startsWith("New session - ", ignoreCase = true)) return@mapNotNull null
-                val timeObj = obj.getAsJsonObject("time")
-                val summary = obj.get("summary")?.takeIf { it.isJsonObject }?.asJsonObject
-                SessionInfo(
-                    id = obj.get("id")?.asString ?: "",
-                    title = title,
-                    parentID = null,
-                    timeCreated = timeObj?.get("created")?.asLong,
-                    summaryAdditions = summary?.get("additions")?.asInt,
-                    summaryDeletions = summary?.get("deletions")?.asInt,
-                )
-            }
+    /**
+     * 只确认服务可达：`GET <baseUrl>/`。
+     *
+     * 页面骨架不需要认证，也**不解析 location**（不会触碰任何项目）。没有项目上下文时用它探活。
+     */
+    fun rootReachable(
+        endpoint: ServiceEndpoint,
+        timeoutMs: Int = SERVICE_PROBE_TIMEOUT_MS,
+    ): OpenCodeApiResult<Unit> {
+        return when (val response = HttpHelper.get("${endpoint.baseUrl}/", emptyMap(), timeoutMs)) {
+            is HttpHelper.Response.Ok -> OpenCodeApiResult.Success(Unit)
+            is HttpHelper.Response.Failure -> OpenCodeApiResult.Failure(response.code, response.message)
+            HttpHelper.Response.Unauthorized -> OpenCodeApiResult.Unauthorized
+            HttpHelper.Response.Unreachable -> OpenCodeApiResult.Unavailable
         }
     }
 
-    fun createSession(directory: String): OpenCodeApiResult<String> {
-        val url = buildString {
-            append("http://$OPENCODE_HOST:$OPENCODE_PORT/session?directory=")
-            append(URLEncoder.encode(directory, StandardCharsets.UTF_8))
-        }
+    /**
+     * 解析 `GET /api/session` 的响应：`{"data":[{"id":"ses_…",…}],"cursor":{…}}`。
+     *
+     * 空 `data` 是合法结果（项目还没有会话），不是错误。
+     */
+    internal fun parseLatestSession(body: String): OpenCodeApiResult<String?> {
         return try {
-            val conn = httpConn(
-                url, "POST",
-                body = "{}",
-                contentType = "application/json",
-                connectTimeoutMs = HTTP_TIMEOUT_MS.toLong(),
-                readTimeoutMs = HTTP_TIMEOUT_MS.toLong()
-            )
-            val code = conn.responseCode
-            if (code in 200..299) {
-                val body = conn.readBodySafe()
-                val id = runCatching {
-                    JsonParser.parseString(body).asJsonObject.get("id")?.asString
-                }.getOrNull()
+            val root = JsonParser.parseString(body).asJsonObject
+            val data = root.get("data")?.takeIf { it.isJsonArray }?.asJsonArray
+                ?: return OpenCodeApiResult.Failure(OpenCodeApiResult.CODE_PARSE_ERROR, "response has no data array")
+            val first = data.firstOrNull()
+            if (first == null || first.isJsonNull) {
+                OpenCodeApiResult.Success(null)
+            } else {
+                val id = first.asJsonObject.get("id")?.takeIf { it.isJsonPrimitive }?.asString
                 if (id.isNullOrBlank()) {
-                    OpenCodeApiResult.Failure(code, "createSession: response has no id (${body.take(200)})")
+                    OpenCodeApiResult.Failure(OpenCodeApiResult.CODE_PARSE_ERROR, "session has no id")
                 } else {
                     OpenCodeApiResult.Success(id)
                 }
-            } else {
-                OpenCodeApiResult.Failure(code, conn.readBodySafe().take(200))
             }
-        } catch (e: IOException) {
-            OpenCodeApiResult.Unavailable
         } catch (e: Exception) {
-            thisLogger().warn("[OpenCodeApi] createSession failed: ${e.message}")
-            OpenCodeApiResult.Failure(OpenCodeApiResult.CODE_UNKNOWN_ERROR, e.message ?: "Unknown error")
+            thisLogger().warn("[OpenCodeApi] failed to parse /api/session: ${e.message}")
+            OpenCodeApiResult.Failure(OpenCodeApiResult.CODE_PARSE_ERROR, e.message ?: "parse error")
         }
     }
-
-    fun deleteSession(sessionID: String): OpenCodeApiResult<Unit> =
-        httpDelete("http://$OPENCODE_HOST:$OPENCODE_PORT/session/$sessionID")
-
-    /**
-     * 不带显示过滤的 session 列表(不过滤掉 "New session -" 空 session),供清理/审计用。
-     * 仍过滤掉顶层 parentID != null 的子 session 和 title 为空的 session(显示无意义)。
-     */
-    fun getRawSessions(directory: String? = null): OpenCodeApiResult<List<SessionInfo>> {
-        val url = buildSessionsUrl(directory)
-        return httpGet(url) { body ->
-            val array = JsonParser.parseString(body).asJsonArray
-            array.mapNotNull { element ->
-                val obj = element.asJsonObject
-                if (obj.has("parentID") && !obj.get("parentID").isJsonNull) return@mapNotNull null
-                val title = obj.get("title")?.asString ?: return@mapNotNull null
-                val timeObj = obj.getAsJsonObject("time")
-                val summary = obj.get("summary")?.takeIf { it.isJsonObject }?.asJsonObject
-                SessionInfo(
-                    id = obj.get("id")?.asString ?: "",
-                    title = title,
-                    parentID = null,
-                    timeCreated = timeObj?.get("created")?.asLong,
-                    summaryAdditions = summary?.get("additions")?.asInt,
-                    summaryDeletions = summary?.get("deletions")?.asInt,
-                )
-            }
-        }
-    }
-
-    private const val DISPOSE_TIMEOUT_MS = 2000L
-
-    fun disposeServer(): OpenCodeApiResult<Unit> =
-        httpPost("http://$OPENCODE_HOST:$OPENCODE_PORT/global/dispose", timeoutMs = DISPOSE_TIMEOUT_MS)
-
-    private fun httpPost(url: String, timeoutMs: Long = HTTP_TIMEOUT_MS.toLong()): OpenCodeApiResult<Unit> =
-        httpRequest("POST", url, timeoutMs, includeBodyOnFailure = false)
-
-    private fun httpDelete(url: String, timeoutMs: Long = HTTP_TIMEOUT_MS.toLong()): OpenCodeApiResult<Unit> =
-        httpRequest("DELETE", url, timeoutMs, includeBodyOnFailure = true)
 }

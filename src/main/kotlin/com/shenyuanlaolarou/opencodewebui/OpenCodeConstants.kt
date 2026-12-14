@@ -1,25 +1,18 @@
 package com.shenyuanlaolarou.opencodewebui
 
-const val OPENCODE_PORT = 12396
-const val OPENCODE_HOST = "127.0.0.1"
+/**
+ * 全局常量。
+ *
+ * opencode v2 起**没有"插件自己的端口"**：服务地址由 opencode 的注册文件给出
+ * （见 [com.shenyuanlaolarou.opencodewebui.service.ServiceLocator]），
+ * 所以这里没有任何 host / port 常量，也没有"启动服务"相关超时——插件不起服务。
+ */
 
-// 健康检查相关（HealthMonitor.kt 在 Part D 整删,仅保留 OpenCodeApi 依赖的轮询常量）
-const val HEALTH_CHECK_POLL_INTERVAL_MS = 500L
-const val HEALTH_CHECK_INITIAL_DELAY_MS = 1000L
+/** opencode 服务注册文件名（`$XDG_STATE_HOME/opencode/service.json`）。 */
+const val SERVICE_REGISTRATION_FILE = "service.json"
 
-// 健康目录验证超时:GET /global/health 提取 directory 字段的最大等待时间
-// 用于多 IDE 同端口碰撞检测（M2-T1 health gate）
-const val HEALTH_VERIFY_TIMEOUT_MS = 500L
+/** 服务探活（`GET /api/session` 查询项目会话）的 HTTP 超时；本地回环，短超时即可。 */
+const val SERVICE_PROBE_TIMEOUT_MS = 1500
 
-const val LRU_MAX_ENTRIES = 1000L
-
-// 服务器启动
-const val SERVER_START_TIMEOUT_MS = 30000L
-
-// HTTP 超时
-const val HTTP_TIMEOUT_MS = 8000
-
-// SSE 连接
-const val SSE_CONNECT_TIMEOUT_SECONDS = 5L
-const val SSE_WATCHDOG_INTERVAL_MS = 5_000L
-const val SSE_IDLE_TIMEOUT_MS = 30_000L
+/** 工具窗口自动核对间隔（只在窗口存在时跑，纯本地回环请求）。 */
+const val SERVICE_STATUS_POLL_INTERVAL_MS = 5_000L

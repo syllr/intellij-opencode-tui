@@ -4,13 +4,37 @@
 
 ## [Unreleased]
 
-### Added
-
-- **Edge extension background service worker(notification 预置 allow)**: 新增 `src/main/resources/edge-extension/background.js`(MV3 service worker),Edge 启动时主动调 `chrome.contentSettings.notifications.set({primaryPattern: 'http://localhost:12396/*', scope: 'regular', setting: 'allow'})`,绕开 Chromium 的 `QuietNotificationPrompts` 永久 block(连续 3 次忽略后该 origin 的弹框被永久抑制,`requestPermission()` 直接返回 `denied`)。`manifest.json` 加 `permissions: ["contentSettings"]` + `background.service_worker: "background.js"`;`EdgeBootstrapExtension.prepare()` 加 `BACKGROUND_JS` 写盘逻辑(镜像现有 MANIFEST / CONTENT_JS 模式)。
+## [3.0.0] - 2026-12-14
 
 ### Changed
 
-- **端口固定 12396,不再升级(M2-T1 升级版)**: `ServerProcessLauncher.startServerSingleflight` 移除 `MAX_ESCALATION_DEPTH` 端口升级递归,health gate 检测到端口被其他 IDE 占用时改为 `killProcessTreeByHandle + onFailed`(不再递归升级)。原因: Edge extension 的 `background.js` / `manifest.json` + `MyToolWindow.buildOpenUrl()` 均硬编码 `http://localhost:12396`,端口升级会引入 notification 预置 allow 错位 + Edge 连不上 server 的新失败模式。`DESIGN.md §1.2` 决策表 / `SPEC.md §4.4` / `SPEC.md §6.2` / `AGENTS.md` UNIQUE STYLES 同步更新。
+- **全量改造为 opencode v2 的纯客户端**：不再自起 server、不再管服务生命周期，只读取 opencode 写的注册文件（`$XDG_STATE_HOME/opencode/service.json`）并连接**同一个后台服务**。opencode v2 的 `/api/event` 是进程内事件总线，第二个 server 会导致"会话列表一致但界面不更新"，这是改造的根本原因
+- **UI 就是 opencode 自己的 Web UI**：右侧工具窗口整块是 JCEF 内嵌页面，**没有状态条、没有按钮、没有自建会话列表**；服务核对、重连、地址（换端口）跟随都由 5s 的自动核对完成
+- **打开即定位到项目会话**：`GET /api/session?directory=<项目>&limit=1&order=desc` 一次请求同时完成探活与定位——有会话就打开
+  `/server/<base64url(服务 url)>/session/<id>`，项目还没有会话时打开 Web UI 首页
+- **认证改为 opencode 官方的 `?auth_token=`**：导航地址是 `<baseUrl>/?auth_token=<urlencode(base64("opencode:"+password))>`（服务端 `AUTH_TOKEN_QUERY` 与 Web UI 双向都认）；`getAuthCredentials` 回 Basic 仅作兜底。密码只从 `service.json` 派生，不落盘、不入日志
+- 只使用 `/api/…`；v1 端点 `/global/health`、`/session`、`/event` 全部不用
+- 目标平台提升到 **2026.3**（`pluginSinceBuild=263`）；2026.3 起 JCEF 是 bundled plugin，新增 `com.intellij.modules.jcef` 依赖
+- IntelliJ Platform Gradle Plugin 2.14.0 → 2.20.1（2.14 无法解析 2026.3 的 module 描述符）
+
+### Added
+
+- **恢复 JCEF 键盘行为**（v1 JCEF 时代验证过的两条）：`ESC` 交给页面（`JcefKeyboardInterceptor`），
+  `Ctrl+N/P/E/A/B/F` → 方向/行首行尾、`Ctrl+W` → 删除上一个单词（`EmacsKeyHandler`，
+  全局 `KeyEventDispatcher`，焦点在浏览器内才生效）。**不拦 `Cmd+K`**——opencode v2 自己把
+  `mod+k` 绑成命令面板
+- **`Cmd+,` 交回 IDEA**：JCEF 有焦点时页面会吃掉它，`IdeShortcutBridge` 按活动 keymap 找绑定
+  action 并执行（找不到兜底 `ShowSettings`），所以工具窗口里按 `Cmd+,` 能打开 IDE 设置
+- **`Open OpenCode Web UI` Action**：打开/聚焦工具窗口，**不绑默认快捷键**，由用户在
+  `Settings | Keymap` 自己绑（v1 的 `Ctrl+\` / `Cmd+\` 已废弃，避免抢键）
+
+### Removed
+
+- 自启 `opencode serve`（`OpenCodeServerManager` / `ServerProcessLauncher` / `ProcessTreeKillStrategy` / `DisposeDispatcher`）与 IDE 退出时停服务的行为
+- Edge `--app` 启动器与 Edge 扩展注入（`OpenCodeBrowserLauncher` / `EdgeBootstrapExtension` / `edge-extension/` 资源，含 2.0.x 的通知预置 background service worker）
+- v1 SSE 消费与文件刷新链路（`OpenCodeSSEConsumer` / `SSEEventParser` / `FullRefreshCoordinator` / `BashCommandHandler` / `SSEConsumerFactory`）
+- Swing Dashboard 的会话列表与 Stop/Restart 按钮、CLI 路径配置（`CliPathDialog` / `OpenCodeCliPathConfig`）
+- 运行时依赖 okhttp-eventsource、caffeine（现仅保留 Gson）
 
 ## [2.0.1] - 2026-07-18
 

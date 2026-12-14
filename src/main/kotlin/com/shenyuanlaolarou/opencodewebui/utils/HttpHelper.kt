@@ -1,87 +1,63 @@
 package com.shenyuanlaolarou.opencodewebui.utils
 
-import com.intellij.openapi.diagnostic.Logger
-import com.shenyuanlaolarou.opencodewebui.HTTP_TIMEOUT_MS
+import com.intellij.openapi.diagnostic.thisLogger
 import java.io.IOException
 import java.net.HttpURLConnection
-import java.net.URL
+import java.net.URI
 import java.nio.charset.StandardCharsets
 
-private val httpHelperLog = Logger.getInstance("com.shenyuanlaolarou.opencodewebui.utils.HttpHelper")
+/**
+ * 极薄的 HTTP 层：只做"带凭据的 GET"。
+ *
+ * 所有请求都指向 opencode 服务的 `/api/…`；鉴权要么是 Basic（插件自己调 API），
+ * 要么是 Web UI 会话 cookie（校验 JCEF 里已有的登录态）。
+ */
+internal object HttpHelper {
 
-internal fun <T> httpGet(url: String, parse: (String) -> T): OpenCodeApiResult<T> {
-    return try {
-        val conn = httpConn(url, "GET", connectTimeoutMs = HTTP_TIMEOUT_MS.toLong(), readTimeoutMs = HTTP_TIMEOUT_MS.toLong())
-        when (val code = conn.responseCode) {
-            in 200..299 -> try {
-                OpenCodeApiResult.Success(parse(conn.readBodySafe()))
-            } catch (e: Exception) {
-                httpHelperLog.warn("[OpenCodeApi] parse failed for $url: ${e.message}")
-                OpenCodeApiResult.Failure(OpenCodeApiResult.CODE_PARSE_ERROR, "parse error: ${e.message}")
+    /** GET 的三种结局。 */
+    sealed class Response {
+        data class Ok(val body: String) : Response()
+
+        /** 带状态码的失败（4xx/5xx，401 单独抽出来）。 */
+        data class Failure(val code: Int, val message: String) : Response()
+
+        /** 凭据被拒（401）。 */
+        data object Unauthorized : Response()
+
+        /** 连不上 / 超时 / DNS 失败。 */
+        data object Unreachable : Response()
+    }
+
+    /**
+     * 发 GET 请求。
+     *
+     * @param headers 额外请求头（`Authorization` / `Cookie` / `Accept`）
+     */
+    fun get(url: String, headers: Map<String, String> = emptyMap(), timeoutMs: Int = DEFAULT_TIMEOUT_MS): Response {
+        return try {
+            val conn = URI.create(url).toURL().openConnection() as HttpURLConnection
+            conn.requestMethod = "GET"
+            conn.connectTimeout = timeoutMs
+            conn.readTimeout = timeoutMs
+            headers.forEach { (name, value) -> conn.setRequestProperty(name, value) }
+            when (val code = conn.responseCode) {
+                in 200..299 -> Response.Ok(conn.readBody())
+                401 -> Response.Unauthorized
+                else -> Response.Failure(code, conn.readBody().take(200))
             }
-            401 -> OpenCodeApiResult.Unauthorized
-            else -> OpenCodeApiResult.Failure(code, conn.readBodySafe().take(200))
+        } catch (_: IOException) {
+            Response.Unreachable
+        } catch (e: Exception) {
+            thisLogger().warn("[HttpHelper] GET failed: ${e.message}")
+            Response.Failure(-1, e.message ?: "Unknown error")
         }
-    } catch (e: IOException) {
-        OpenCodeApiResult.Unavailable
-    } catch (e: Exception) {
-        httpHelperLog.warn("[OpenCodeApi] HTTP GET failed: ${e.message}")
-        OpenCodeApiResult.Failure(OpenCodeApiResult.CODE_UNKNOWN_ERROR, e.message ?: "Unknown error")
     }
-}
 
-internal fun httpRequest(
-    method: String,
-    url: String,
-    timeoutMs: Long = HTTP_TIMEOUT_MS.toLong(),
-    includeBodyOnFailure: Boolean = true,
-): OpenCodeApiResult<Unit> {
-    return try {
-        val conn = httpConn(url, method, connectTimeoutMs = timeoutMs, readTimeoutMs = timeoutMs)
-        when (val code = conn.responseCode) {
-            in 200..299 -> OpenCodeApiResult.Success(Unit)
-            401 -> OpenCodeApiResult.Unauthorized
-            else -> OpenCodeApiResult.Failure(
-                code,
-                if (includeBodyOnFailure) conn.readBodySafe().take(200) else "<body discarded>"
-            )
-        }
-    } catch (e: IOException) {
-        OpenCodeApiResult.Unavailable
-    } catch (e: Exception) {
-        httpHelperLog.warn("[OpenCodeApi] HTTP $method failed: ${e.message}")
-        OpenCodeApiResult.Failure(OpenCodeApiResult.CODE_UNKNOWN_ERROR, e.message ?: "Unknown error")
-    }
-}
+    private const val DEFAULT_TIMEOUT_MS = 8_000
 
-internal fun httpConn(
-    url: String,
-    method: String,
-    body: String? = null,
-    contentType: String? = null,
-    connectTimeoutMs: Long,
-    readTimeoutMs: Long,
-): HttpURLConnection {
-    val conn = URL(url).openConnection() as HttpURLConnection
-    conn.requestMethod = method
-    conn.connectTimeout = connectTimeoutMs.toInt()
-    conn.readTimeout = readTimeoutMs.toInt()
-    if (body != null) {
-        conn.doOutput = true
-        if (contentType != null) conn.setRequestProperty("Content-Type", contentType)
-        conn.outputStream.use { it.write(body.toByteArray(StandardCharsets.UTF_8)) }
-    }
-    return conn
-}
-
-internal fun HttpURLConnection.readBodySafe(): String {
-    return try {
+    private fun HttpURLConnection.readBody(): String = try {
         inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
     } catch (_: Exception) {
-        try {
-            errorStream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() } ?: ""
-        } catch (_: Exception) {
-            ""
-        }
+        errorStream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() } ?: ""
     }
 }

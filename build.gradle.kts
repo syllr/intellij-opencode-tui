@@ -33,11 +33,8 @@ repositories {
 dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.opentest4j)
-    testImplementation(libs.mockito)
-    testImplementation(libs.mockitoKotlin)
+    // 唯一的运行时依赖：Gson（读 service.json 与 /api/info 的 JSON）
     implementation(libs.gson)
-    implementation(libs.okhttpEventsource)
-    implementation(libs.caffeine)
 
     // IntelliJ Platform Gradle Plugin Dependencies Extension - read more: https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin-dependencies-extension.html
     intellijPlatform {
