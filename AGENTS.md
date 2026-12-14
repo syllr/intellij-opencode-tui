@@ -9,7 +9,7 @@ IntelliJ Platform 插件（Kotlin）：在 IDE 的 **OpenCode 工具窗口** / T
 
 - Gradle 9.3.1 · JDK 21 · Kotlin 2.3.20 · IntelliJ Platform Gradle Plugin **2.20.1**
 - 目标平台 **2026.3**（`pluginSinceBuild=263`）
-- 依赖 bundled Terminal 插件 `org.jetbrains.plugins.terminal`（Reworked Terminal API + `terminalAgentProvider`），
+- 依赖 bundled Terminal 插件 `org.jetbrains.plugins.terminal`（Reworked Terminal API），
   必须同时在 `gradle.properties` 的 `platformBundledPlugins` 与 `plugin.xml` 的 `<depends>` 声明
 - 运行依赖只有 Gson 2.10.1（解析 `opencode session list --format json`）；无 HTTP 代码；测试依赖 JUnit 4 + opentest4j（纯 JUnit，不起 IDE 沙箱）
 - 版本号在 `gradle.properties` 的 `pluginVersion`（当前 `2.0.6`）
@@ -20,11 +20,11 @@ IntelliJ Platform 插件（Kotlin）：在 IDE 的 **OpenCode 工具窗口** / T
 
 | 目录 | 文件 | 职责 |
 | --- | --- | --- |
-| `terminal/` | `TerminalLauncher` / `OpenCodeTerminalAgent` / `OpenCodeSessions` | 解析可执行文件、查会话列表、拼命令、建终端 tab；注册 `terminalAgentProvider` |
+| `terminal/` | `TerminalLauncher` / `OpenCodeSessions` | 解析可执行文件、查会话列表、拼命令、建终端 tab |
 | `toolWindow/` | `OpenCodeToolWindowFactory` / `SessionsPanel` | 右侧 OpenCode 工具窗：首页是全部会话列表（带搜索），点击开 TUI 终端 tab |
 | `actions/` | `ToggleOpenCodeToolWindowAction` / `OpenCodeTuiOnboardingAction` | Cmd+2 开关工具窗；Tools 菜单唤出 onboarding 提示 |
-| `shortcuts/` | `OpenCodeShortcutTakeover` / `OpenCodeShortcutSettings` / `OpenCodeShortcutStartupListener` | 照 Air 的做法接管 Cmd+2：改 active keymap + Got It/Revert 通知 |
-| 资源 | `META-INF/plugin.xml` / `icons/ocw.svg` | 注册工具窗 / action / terminalAgentProvider；工具窗图标 |
+| `shortcuts/` | `OpenCodeShortcutTakeover` / `OpenCodeShortcutSettings` / `OpenCodeShortcutStartupActivity` | 照 Air 的做法接管 Cmd+2：改 active keymap + Got It/Revert 通知 |
+| 资源 | `META-INF/plugin.xml` / `icons/ocw.svg` | 注册工具窗 / action / postStartupActivity；工具窗图标 |
 
 测试在 `src/test/kotlin/.../`：只测终端命令拼接、会话 JSON 解析/过滤（纯函数）。真机验证 `./gradlew runIde`。
 
@@ -53,9 +53,9 @@ IntelliJ Platform 插件（Kotlin）：在 IDE 的 **OpenCode 工具窗口** / T
 - **不内嵌浏览器**：不要重新引入 JCEF；TUI 交给 Terminal 插件（`TerminalToolWindowTabsManager.createTabBuilder()`）
 - **工具窗口**：id `OpenCodeWeb`，标题 `OpenCode`（`toolWindow.setTitle/setStripeTitle`），图标 `/icons/ocw.svg`；
   内容在项目打开时创建，但**只有窗口真正显示时才**刷新会话列表/建终端
-- **可执行文件解析**：用平台 `TerminalAgentResolver.resolveLaunchSpec(project, TerminalAgent.AgentKey("opencode"))`
-  （与 Terminal 插件/Air 同一套：已知安装目录 + 登录 shell PATH），后台线程调用，取 `command.firstOrNull()`；
-  失败才退回 `opencode`
+- **可执行文件解析**：`TerminalLauncher.resolveExecutable()` 先用登录 shell（`$SHELL -lc 'command -v opencode'`，Windows `where opencode`）
+  的 PATH 解析，失败再查常见安装目录（`~/.opencode/bin` 等）；后台线程调用，失败退回 `opencode`。
+  不要用 Terminal 插件的 `TerminalAgentResolver` / `terminalAgentProvider`：它们在 2026.3 标记为 internal，会被 plugin verifier 拦下
 - **工具窗首页是会话列表**（`SessionsPanel`）：每次列表显示时后台执行
   `opencode session list -n 100000 --format json`（`ProcessBuilder`，10s 超时；CLI 默认只有 100 条，传大 `-n` 取全部），
   按 `updated` 倒序，过滤 `id` 不是 `ses…` 开头的；搜索框按标题/ID 过滤；
@@ -68,15 +68,12 @@ IntelliJ Platform 插件（Kotlin）：在 IDE 的 **OpenCode 工具窗口** / T
   Windows 用 `cmd.exe /c "set OPENCODE_CLI_CONFIG_CONTENT=... && <opencode>"`；路径含空格加单引号。
   `OPENCODE_CLI_CONFIG_CONTENT` 用来关掉 TUI 自带的二级会话 tab 条（外层工具窗已经有 tab）；
   **不传 `--continue`**（opencode 2.5.1 上游 bug：TUI 用占位 sessionID `dummy` 建路由导致 schema 报错）
-- **终端 agent 注册**：`org.jetbrains.plugins.terminal.terminalAgentProvider` 返回 `TerminalAgent`
-  （`agentKey=opencode`、`binaryName=opencode`、icon `/icons/ocw.svg`、已知目录 `$HOME/.opencode/bin` 等），
-  Terminal 的"新建会话"下拉里能看到 OpenCode
 - **工具窗内建 tab**：`TerminalLauncher.createTab` 用 `createTabBuilder().contentManager(toolWindow.contentManager).requestFocus(false)`；
   `requestFocus` 必须 false，否则 Terminal 插件会去激活它自己的工具窗；`canCloseContents="true"`，终端 tab 可关闭
 - **快捷键开关工具窗**：`ToggleOpenCodeToolWindowAction` 继承 `ActivateToolWindowAction("OpenCodeWeb")` +
   `ActionPromoter`，只在本次按键同时命中本工具窗 action 时压掉 `ActivateBookmarksToolWindow` 与 Air 的 `air.threads` 激活 action，不碰 Bookmarks 的其他快捷键或其他 action（keymap 接管只改 Bookmarks，不动 Air）；
   `plugin.xml` 声明 `$default: alt 2`、`Mac OS X / 10.5+: meta 2 replace-all`（`replace-all` 只清掉本插件 action 自己的默认键，保证 Mac 上只有 Cmd+2 没有 Alt+2，不影响其他 action），action id `ActivateOpenCodeWebToolWindow`
-- **快捷键接管（照 Air，但只接管一个键）**：`OpenCodeShortcutTakeover` 在 `appStarted` / active keymap 变化时，
+- **快捷键接管（照 Air，但只接管一个键）**：`OpenCodeShortcutTakeover` 在项目启动（`OpenCodeShortcutStartupActivity`，`postStartupActivity`）/ active keymap 变化时，
   只检查 `takeoverShortcut()`（Mac `Cmd+2` / 其它 `Alt+2`）：如果本插件 action 和 Bookmarks 都绑定了它 →
   `editableActiveKeymap()`（不可改时派生 `<name> copy`）→ **只把这个快捷键**从 `ActivateBookmarksToolWindow` 移除；
   首次弹通知 `Got It` / `Revert`。`Got It` 保留并记录 `answered=true, reverted=false`；
@@ -95,10 +92,11 @@ IntelliJ Platform 插件（Kotlin）：在 IDE 的 **OpenCode 工具窗口** / T
 ## 踩坑
 
 - **Reworked Terminal API 是 experimental**：入口是 `TerminalToolWindowTabsManager`，`shellCommand` 传 argv 列表
-- **GUI 启动的 IDE PATH 很短**：不要自己扫目录；用平台 `TerminalAgentResolver` 解析（Air 的
-  `AgentCliExecutableResolverKt` 最终也是调它的 `findBinaryPath`）
-- **不要依赖 Air 插件的内部类**（`com.intellij.air.*` / `AgentCliExecutableResolverKt` 是 Air 自己的）：
-  Air 的 `OpenCodeResolverTerminalAgent` 只实现了平台的 `TerminalAgent` 接口
+- **GUI 启动的 IDE PATH 很短**：后台进程直接用 `opencode` 可能找不到；用登录 shell 的 PATH 解析（见上）
+- **不要依赖 Air 插件或 Terminal agent 的内部 API**：`com.intellij.air.*` 是 Air 自己的；
+  2026.3 的 `TerminalAgent` / `TerminalAgentProvider` / `TerminalAgentResolver` 都是 internal
+- **Kotlin 接口默认方法桥接**：`build.gradle.kts` 设置 `-jvm-default=no-compatibility`，避免实现
+  `ToolWindowFactory` 等 Kotlin 接口时生成 deprecated/experimental 默认方法的桥接转发（plugin verifier 会误报使用）
 - **不要自己判断服务在不在**：`opencode` CLI 的 `ServerConnection.resolve` 会自动连/拉起共享后台服务；
   如果库里出现 `service.json` 读取或 `/api/session` 调用，说明逻辑又写复杂了
 - **Kotlin 块注释可嵌套**：注释里写 `/api/*` 会开出新注释层，写成 `/api/…`

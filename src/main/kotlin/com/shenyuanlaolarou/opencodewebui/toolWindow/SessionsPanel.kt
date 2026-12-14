@@ -193,7 +193,7 @@ internal class SessionsPanel(
         if (loading) return
         loading = true
         AppExecutorUtil.getAppExecutorService().execute {
-            val exe = TerminalLauncher.resolveExecutable(project)
+            val exe = TerminalLauncher.resolveExecutable()
             val sessions = OpenCodeSessions.allSessions(basePath, exe)
             ApplicationManager.getApplication().invokeLater {
                 loading = false

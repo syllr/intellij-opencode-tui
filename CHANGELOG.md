@@ -15,8 +15,6 @@
 - **会话列表每行支持直接删除**：行右侧删除按钮执行 `opencode session delete <id>`，成功后立即从列表移除
 - **`OpenCode TUI Onboard` action**（Tools 菜单 / Find Action）：可随时重新唤出 Got It / Revert 提示，
   重新选择 Cmd+2 归 OpenCode 还是 Bookmarks
-- **注册 Terminal 的 `terminalAgentProvider`**：Terminal 工具窗"新建会话"下拉直接出现 OpenCode
-  （与内置 Claude Code / Codex / Junie 同一机制）
 
 ### Changed
 
@@ -36,8 +34,12 @@
 - **不做服务检测/端口探测/HTTP API**：删除 `service.json` 读取、`/api/session` 查询与 `HttpHelper`；
   Gson 仅保留用于解析 `opencode session list --format json`；连接/拉起共享后台服务全部交给 `opencode` CLI
   （`ServerConnection.resolve`，绝不传 `--standalone`）
-- **可执行文件解析**：用平台 `TerminalAgentResolver.resolveLaunchSpec(project, "opencode")`
-  （与 Terminal 插件/Air 同一套：已知安装目录 + 登录 shell PATH），失败才退回 `opencode`
+- **可执行文件解析**：用登录 shell 的 PATH（`$SHELL -lc 'command -v opencode'` / Windows `where opencode`）
+  + 常见安装目录，失败才退回 `opencode`
+- **修复 plugin verifier 问题**：移除使用 internal API 的 `terminalAgentProvider` 注册与 `TerminalAgentResolver`；
+  快捷键启动检查从 `AppLifecycleListener.appStarted` 改为公开的 `ProjectActivity`（`postStartupActivity`）；
+  派生 keymap 不再调用 internal 的 `SchemeNameGenerator` / `KeyMapBundle`；`build.gradle.kts` 使用
+  `-jvm-default=no-compatibility` 避免 `ToolWindowFactory` 默认方法桥接触发 deprecated / experimental 告警
 - 依赖从 `com.intellij.modules.jcef` 换成 `org.jetbrains.plugins.terminal`；版本 → 2.0.6
 - 插件显示名 `opencode-web` → **`opencode-tui`**（插件 id `com.shenyuanlaolarou.opencodewebui` 保持不变，老用户可正常升级）
 
@@ -46,6 +48,7 @@
 - JCEF 宿主与全部浏览器相关逻辑（`MyToolWindow` / `WebUiBrowser` / `BrowserContextMenu` / 键盘桥接 / `?auth_token=` 构造）
 - 5s 服务核对、掉线占位、右键 Reload 补 token、HTTP 会话查询与注册文件解析（`service/`、`utils/`、旧 HTTP 测试）
 - 多余的 `Open OpenCode in Terminal` action
+- Terminal 工具窗"新建会话"下拉的 OpenCode agent 注册（平台 TerminalAgent API 在 2026.3 为 internal，plugin verifier 不允许）
 
 ## [3.0.0] - 2026-12-14
 

@@ -1,5 +1,7 @@
 package com.shenyuanlaolarou.opencodewebui.terminal
 
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -44,6 +46,33 @@ class TerminalLauncherTest {
         val joined = TerminalLauncher.command("   ").joinToString(" ")
 
         assertTrue("must fall back to plain opencode: $joined", joined.endsWith("opencode"))
+    }
+
+    @Test
+    fun `parseShellOutput extracts the absolute path between markers ignoring profile noise`() {
+        val marker = "__OPENCODE_BIN__"
+        val end = "__END__"
+        val output = "welcome to shell\n${marker}/Users/me/.opencode/bin/opencode$end\ntrailing\n"
+
+        assertEquals("/Users/me/.opencode/bin/opencode", TerminalLauncher.parseShellOutput(output))
+    }
+
+    @Test
+    fun `parseShellOutput ignores empty or relative results`() {
+        val marker = "__OPENCODE_BIN__"
+        val end = "__END__"
+
+        assertNull(TerminalLauncher.parseShellOutput("${marker}${end}\n"))
+        assertNull(TerminalLauncher.parseShellOutput("${marker}opencode$end\n"))
+        assertNull(TerminalLauncher.parseShellOutput("no marker"))
+    }
+
+    @Test
+    fun `parseWhereOutput picks the first non-blank path`() {
+        assertEquals(
+            "C:\\Users\\me\\.opencode\\bin\\opencode.exe",
+            TerminalLauncher.parseWhereOutput("\nC:\\Users\\me\\.opencode\\bin\\opencode.exe\nC:\\other\\opencode.cmd\n"),
+        )
     }
 
     @Test

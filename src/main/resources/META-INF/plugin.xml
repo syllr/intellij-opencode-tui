@@ -42,15 +42,8 @@
         <!-- 快捷键接管状态（answered / noticeShown / reverted） -->
         <applicationService serviceImplementation="com.shenyuanlaolarou.opencodewebui.shortcuts.OpenCodeShortcutSettings"/>
         <applicationService serviceImplementation="com.shenyuanlaolarou.opencodewebui.shortcuts.OpenCodeShortcutTakeover"/>
-    </extensions>
 
-    <extensions defaultExtensionNs="org.jetbrains.plugins.terminal">
-        <!-- 把 opencode 注册成 Terminal 的 agent：终端"新建会话"下拉里直接可选 -->
-        <terminalAgentProvider implementation="com.shenyuanlaolarou.opencodewebui.terminal.OpenCodeTerminalAgentProvider"/>
+        <!-- 项目打开后触发一次快捷键接管检查（使用公开的 ProjectActivity 扩展点） -->
+        <postStartupActivity implementation="com.shenyuanlaolarou.opencodewebui.shortcuts.OpenCodeShortcutStartupActivity"/>
     </extensions>
-
-    <applicationListeners>
-        <listener class="com.shenyuanlaolarou.opencodewebui.shortcuts.OpenCodeShortcutStartupListener"
-                  topic="com.intellij.ide.AppLifecycleListener"/>
-    </applicationListeners>
 </idea-plugin>

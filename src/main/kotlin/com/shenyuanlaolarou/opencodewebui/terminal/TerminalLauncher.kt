@@ -6,10 +6,8 @@ import com.intellij.openapi.util.SystemInfoRt
 import com.intellij.terminal.frontend.toolwindow.TerminalToolWindowTab
 import com.intellij.terminal.frontend.toolwindow.TerminalToolWindowTabsManager
 import com.intellij.ui.content.ContentManager
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
-import org.jetbrains.plugins.terminal.agent.TerminalAgent
-import org.jetbrains.plugins.terminal.agent.TerminalAgentResolver
+import java.io.File
+import java.util.concurrent.TimeUnit
 
 /**
  * 在 IDE 终端里启动 opencode TUI。
@@ -28,6 +26,10 @@ internal object TerminalLauncher {
     /** 通过 CLI 配置层关掉 TUI 自带的会话 tab 条（外层工具窗已经有 tab，不需要二级 tab）。 */
     internal const val TUI_CONFIG_ENV = "OPENCODE_CLI_CONFIG_CONTENT"
     internal const val TUI_CONFIG_JSON = """{"tabs":{"mode":"off"}}"""
+
+    internal const val RESOLVE_START = "__OPENCODE_BIN__"
+    internal const val RESOLVE_END = "__END__"
+    private const val RESOLVE_TIMEOUT_SECONDS = 5L
 
     /** opencode 命令：有会话就 `--session <id>`，没有就开新的。 */
     internal fun opencodeCommand(executable: String, sessionId: String?): String {
@@ -50,16 +52,79 @@ internal object TerminalLauncher {
     }
 
     /**
-     * 用平台 [TerminalAgentResolver] 解析 opencode 可执行文件（与 Terminal 插件/Air 同一套：
-     * 已知安装目录 + 登录 shell 的 PATH）。**阻塞**，必须在后台线程调用；解析失败返回 null。
+     * 解析 opencode 可执行文件：先问登录 shell（GUI 启动的 IDE PATH 很短，登录 shell 的 PATH 更完整），
+     * 失败再查常见安装目录。**阻塞**，必须在后台线程调用；解析失败返回 null（调用方会退回 `opencode`）。
      */
-    fun resolveExecutable(project: Project): String? = runBlocking(Dispatchers.IO) {
-        runCatching {
-            TerminalAgentResolver.resolveLaunchSpec(project, TerminalAgent.AgentKey(AGENT_KEY))
-                ?.command
-                ?.firstOrNull()
-        }.onFailure { thisLogger().debug("[TerminalLauncher] resolve opencode failed: ${it.message}") }
-            .getOrNull()
+    fun resolveExecutable(): String? {
+        val fromShell = resolveFromLoginShell()
+        if (fromShell != null && isExecutable(fromShell)) return fromShell
+        return fallbackCandidates().firstOrNull(::isExecutable)
+    }
+
+    private fun resolveFromLoginShell(): String? = runCatching {
+        val process = if (SystemInfoRt.isWindows) {
+            ProcessBuilder("cmd.exe", "/c", "where $AGENT_KEY")
+                .redirectErrorStream(true)
+                .start()
+        } else {
+            val shell = System.getenv("SHELL")?.takeIf { it.isNotBlank() } ?: "/bin/sh"
+            val script = "printf '$RESOLVE_START%s$RESOLVE_END\\n' \"\$(command -v $AGENT_KEY 2>/dev/null)\""
+            ProcessBuilder(shell, "-lc", script)
+                .redirectErrorStream(true)
+                .start()
+        }
+        try {
+            val finished = process.waitFor(RESOLVE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            if (!finished) {
+                process.destroyForcibly()
+                thisLogger().debug("[TerminalLauncher] resolve opencode via shell timed out")
+                return null
+            }
+            val output = process.inputStream.bufferedReader().use { it.readText() }
+            if (SystemInfoRt.isWindows) parseWhereOutput(output) else parseShellOutput(output)
+        } finally {
+            if (process.isAlive) process.destroyForcibly()
+        }
+    }.onFailure { thisLogger().debug("[TerminalLauncher] resolve opencode failed: ${it.message}") }.getOrNull()
+
+    /** 从登录 shell 的带标记输出里提取绝对路径（忽略 profile 的其它输出）。 */
+    internal fun parseShellOutput(output: String): String? {
+        val start = output.indexOf(RESOLVE_START)
+        if (start < 0) return null
+        val valueStart = start + RESOLVE_START.length
+        val end = output.indexOf(RESOLVE_END, valueStart)
+        if (end < 0) return null
+        val path = output.substring(valueStart, end).trim()
+        return path.takeIf { it.isNotBlank() && it.startsWith("/") }
+    }
+
+    /** 从 Windows `where opencode` 输出里取第一行路径。 */
+    internal fun parseWhereOutput(output: String): String? =
+        output.lineSequence().map { it.trim() }.firstOrNull { it.isNotBlank() }
+
+    private fun fallbackCandidates(): List<String> {
+        val home = System.getProperty("user.home")?.takeIf { it.isNotBlank() } ?: return emptyList()
+        return if (SystemInfoRt.isWindows) {
+            listOf(
+                "$home\\.opencode\\bin\\opencode.exe",
+                "$home\\.opencode\\bin\\opencode.cmd",
+                "$home\\.local\\bin\\opencode.exe",
+                "$home\\.local\\bin\\opencode.cmd",
+            )
+        } else {
+            listOf(
+                "$home/.opencode/bin/opencode",
+                "$home/.local/bin/opencode",
+                "/usr/local/bin/opencode",
+                "/opt/homebrew/bin/opencode",
+                "/usr/bin/opencode",
+            )
+        }
+    }
+
+    private fun isExecutable(path: String): Boolean {
+        val file = File(path)
+        return file.isFile && (SystemInfoRt.isWindows || file.canExecute())
     }
 
     private fun quoteIfNeeded(path: String): String =

@@ -15,6 +15,10 @@ version = providers.gradleProperty("pluginVersion").get()
 // Set the JVM language level used to build the project.
 kotlin {
     jvmToolchain(21)
+    compilerOptions {
+        // 不为 Kotlin 接口（如 ToolWindowFactory）的默认方法生成兼容桥接转发，避免 plugin verifier 误报 deprecated/experimental 覆写
+        freeCompilerArgs.add("-jvm-default=no-compatibility")
+    }
 }
 
 // Configure project's dependencies

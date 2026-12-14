@@ -1,6 +1,5 @@
 package com.shenyuanlaolarou.opencodewebui.shortcuts
 
-import com.intellij.application.options.schemes.SchemeNameGenerator
 import com.intellij.notification.NotificationAction
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
@@ -8,7 +7,6 @@ import com.intellij.openapi.actionSystem.KeyboardShortcut
 import com.intellij.openapi.actionSystem.Shortcut
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.diagnostic.thisLogger
-import com.intellij.openapi.keymap.KeyMapBundle
 import com.intellij.openapi.keymap.Keymap
 import com.intellij.openapi.keymap.KeymapManagerListener
 import com.intellij.openapi.keymap.ex.KeymapManagerEx
@@ -165,9 +163,13 @@ class OpenCodeShortcutTakeover {
         val manager = KeymapManagerEx.getInstanceEx()
         val active = manager.activeKeymap
         if (active.canModify()) return active
-        val baseName = KeyMapBundle.message("new.keymap.name", active.presentableName)
-        val name = SchemeNameGenerator.getUniqueName(baseName) { candidate ->
-            manager.allKeymaps.any { it.presentableName == candidate }
+        val baseName = "${active.presentableName} copy"
+        val existingNames = manager.allKeymaps.mapTo(HashSet()) { it.presentableName }
+        var name = baseName
+        var suffix = 2
+        while (name in existingNames) {
+            name = "$baseName $suffix"
+            suffix++
         }
         val copy = active.deriveKeymap(name)
         manager.schemeManager.addScheme(copy)

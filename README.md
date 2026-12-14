@@ -4,7 +4,6 @@
 
 - 右侧 **OpenCode** 工具窗口（`Cmd+2` 开关）：首页是当前项目**全部会话**的列表（带搜索框，多了也能过滤定位），
   点哪条就在工具窗里开 `opencode --session <id>` 终端；顶部 `New session` 开普通 `opencode`
-- Terminal 工具窗的"新建会话"下拉 → **OpenCode**（通过平台 `terminalAgentProvider` 注册，与内置 Claude Code / Codex / Junie 同一机制）
 - `Tools | OpenCode TUI Onboard`：随时唤出快捷键选择提示（Got It / Revert）
 
 插件**只做一件事**：找到 `opencode` 可执行文件，在当前项目目录里执行 `opencode`。
@@ -39,7 +38,6 @@
   - 列表数据来自 `opencode session list -n 100000 --format json`（CLI 默认只返回 100 条，传大 `-n` 取全部；CLI 自己处理服务发现/后台服务）
   - 启动时通过 `OPENCODE_CLI_CONFIG_CONTENT='{"tabs":{"mode":"off"}}'` 关掉 TUI 自带的二级会话 tab 条（外层工具窗已经有 tab）
   - 不传 `--continue`：opencode 2.5.1 的 `--continue` 有上游 bug，会用占位 sessionID `dummy` 触发 schema 报错
-- **Terminal 工具窗** → 新建会话下拉 → **OpenCode**（普通 `opencode`）
 
 ## 为什么是终端而不是内嵌 Web UI
 
@@ -52,8 +50,8 @@
 
 ### 可执行文件怎么找
 
-用平台 Terminal 插件的 `TerminalAgentResolver.resolveLaunchSpec(project, "opencode")`
-（和 Terminal 插件自己的 agent 启动、以及 Air 的 CLI 解析是同一套：已知安装目录 + 登录 shell 的 PATH）。
+先用登录 shell 的 PATH 解析（`$SHELL -lc 'command -v opencode'`，Windows `where opencode`），
+失败再查常见安装目录（`~/.opencode/bin`、`~/.local/bin`、`/usr/local/bin`、`/opt/homebrew/bin` 等）。
 本机解析到的是 `/Users/yutao/.opencode/bin/opencode`。
 
 <!-- Plugin description -->
@@ -64,11 +62,10 @@
 
 Opens the OpenCode TUI in the JetBrains IDE: a dedicated OpenCode tool window lists the project's sessions
 (with search) and opens the chosen session in an `opencode` terminal tab, with a Cmd+2 toggle and an
-`OpenCode TUI Onboard` action for the shortcut onboarding prompt. The plugin also registers OpenCode as a
-Terminal agent so it appears in the Terminal "New Session" menu.
+`OpenCode TUI Onboard` action for the shortcut onboarding prompt.
 
 Requires IntelliJ Platform 2026.3+ and OpenCode 2.x installed locally. The plugin resolves the `opencode`
-executable via the platform terminal agent resolver and never starts a private (`--standalone`) server.
+executable via the login shell PATH and common install directories, and never starts a private (`--standalone`) server.
 
 <!-- Plugin description end -->
 
