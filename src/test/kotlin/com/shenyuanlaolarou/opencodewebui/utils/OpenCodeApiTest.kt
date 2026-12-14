@@ -41,13 +41,6 @@ class OpenCodeApiTest {
     }
 
     @Test
-    fun `session query without a project names no directory at all`() {
-        // 没有项目上下文时绝不能带 directory：opencode 会把请求的 location 解析成它自己的 cwd，
-        // 并 persist 成项目（就是 UI 里那个家目录项目）。
-        assertEquals("?limit=1&order=desc", OpenCodeApi.sessionQuery(null))
-    }
-
-    @Test
     fun `reports parse error instead of throwing`() {
         val result = OpenCodeApi.parseLatestSession("not json")
 

@@ -17,7 +17,7 @@ class OpenToolWindowAction : AnAction(), DumbAware {
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
         val toolWindow = ToolWindowManager.getInstance(project)
-            .getToolWindow(MyToolWindowFactory.OPCODE_WEB_TOOL_WINDOW_ID)
+            .getToolWindow(MyToolWindowFactory.TOOL_WINDOW_ID)
             ?: return
         toolWindow.activate(null, true)
     }

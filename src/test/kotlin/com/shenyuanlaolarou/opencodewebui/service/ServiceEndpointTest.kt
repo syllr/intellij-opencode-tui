@@ -31,8 +31,6 @@ class ServiceEndpointTest {
 
         assertEquals("http://127.0.0.1:49374", endpoint?.url)
         assertEquals("cnLA8A8ANkvA4HgRmTTU1aH0aQwzpffy9VOrZ5o-w0k", endpoint?.password)
-        assertEquals(1277L, endpoint?.pid)
-        assertEquals("2.5.1", endpoint?.version)
         assertEquals("127.0.0.1", endpoint?.host)
         assertEquals(49374, endpoint?.port)
         assertTrue(endpoint?.isLoopback == true)

@@ -10,23 +10,17 @@ import java.util.Base64
 /**
  * opencode background service 的连接信息。
  *
- * 来源是 opencode 自己写的注册文件 `$XDG_STATE_HOME/opencode/service.json`，字段与
- * opencode 源码 `packages/client/src/effect/service.ts` 的 `Info` schema 对应：
- * `{ id, version, url, pid, password }`（文件权限 0600）。
+ * 来源是 opencode 自己写的注册文件 `$XDG_STATE_HOME/opencode/service.json`（文件权限 0600）。
  *
- * **连接契约**：客户端只需要 [url] 和 [password]；地址里的端口随
+ * **连接契约**：客户端只需要 `url` 和 `password` 两个字段；地址里的端口随
  * `opencode service set port` 变化，**永远不能写死**。
  *
  * @property url 服务根地址，例如 `http://127.0.0.1:49374`
  * @property password Basic 认证密码（用户名固定 `opencode`）
- * @property pid 服务进程 pid（仅诊断用）
- * @property version 服务版本（仅诊断用）
  */
 data class ServiceEndpoint(
     val url: String,
     val password: String,
-    val pid: Long? = null,
-    val version: String? = null,
 ) {
     private val parsed: URI = URI.create(url.trimEnd('/'))
 
@@ -84,8 +78,7 @@ data class ServiceEndpoint(
         Base64.getEncoder().encodeToString("$USERNAME:$password".toByteArray(StandardCharsets.UTF_8))
 
     /** 日志/异常里绝不出现密码。 */
-    override fun toString(): String =
-        "ServiceEndpoint(url=$url, pid=${pid ?: "-"}, version=${version ?: "-"}, password=<redacted>)"
+    override fun toString(): String = "ServiceEndpoint(url=$url, password=<redacted>)"
 
     companion object {
         /** opencode 固定的 Basic 认证用户名。 */
@@ -114,12 +107,7 @@ data class ServiceEndpoint(
                     thisLogger().warn("[ServiceEndpoint] registration has non-absolute url: $url")
                     return null
                 }
-                ServiceEndpoint(
-                    url = url,
-                    password = password,
-                    pid = obj.get("pid")?.takeIf { it.isJsonPrimitive }?.asLong,
-                    version = obj.get("version")?.takeIf { it.isJsonPrimitive }?.asString,
-                )
+                ServiceEndpoint(url = url, password = password)
             } catch (e: Exception) {
                 thisLogger().warn("[ServiceEndpoint] failed to parse registration: ${e.message}")
                 null

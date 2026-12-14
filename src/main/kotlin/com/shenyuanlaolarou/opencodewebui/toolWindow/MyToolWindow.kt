@@ -31,7 +31,8 @@ import javax.swing.UIManager
  * 没有状态条、没有按钮、没有自建会话列表。插件是纯客户端，逻辑只有三步：
  *
  * 1. 读 opencode 的注册文件（`service.json`）拿到服务地址与密码
- * 2. 用「查本项目最近一条会话」当探活：`GET /api/session?directory=<项目>&limit=1&order=desc`
+ * 2. 用「查本项目最近一条会话」当探活：
+ *    `GET /api/session?limit=1&order=desc&directory=<项目>&location[directory]=<项目>`
  * 3. 查到了就打开那个会话，查不到（项目还没有会话）就打开 Web UI 根地址；
  *    请求失败就提示用户去打开 opencode desktop，并每 5s 自动重试
  *
@@ -58,6 +59,12 @@ class MyToolWindow(private val project: Project) : Disposable {
 
     /** 已经记过日志的失败原因；同一种失败只记一次，别每 5s 刷屏。 */
     private var loggedFailure: String? = null
+
+    /**
+     * 连续失败次数。第一次失败可能只是服务忙/一次超时，掉页面太激进；
+     * 连续两次（≈10s）才认为服务真的没了，把死页面换成占位提示。
+     */
+    private var consecutiveFailures = 0
 
     /** 由 [MyToolWindowFactory] 调用，只在 EDT 上执行。 */
     fun getContent(): JComponent {
@@ -152,12 +159,22 @@ class MyToolWindow(private val project: Project) : Disposable {
             // 先比较再赋值：同一种失败只记一次日志（每 5s 一轮，否则会刷屏）
             val firstTime = loggedFailure != logLine
             loggedFailure = logLine
+            consecutiveFailures++
+
+            // 掉线后的 Web UI 是"死页面"：SSE 断了、输入框被它自己禁用，重连也救不回来
+            // （服务重启后密码会变）。所以连续失败达到阈值就换成一个可读的占位提示，
+            // 服务回来自动建新浏览器。
+            if (browser != null && consecutiveFailures >= FAILURES_BEFORE_DROPPING_PAGE) {
+                log.info("[ToolWindow] service gone, replacing the page with the placeholder: ${failure.title}")
+                browser?.let { Disposer.dispose(it) }
+                browser = null
+                browserEndpoint = null
+            }
+
             if (browser == null) {
-                // 还没连上过：展示原因，保持每 5s 重试（用户打开 desktop 后会自动连上）
                 showMessage(failure.title, failure.hint)
             } else if (firstTime) {
-                // 已经显示着 Web UI：让它维持现状（Web UI 自己会提示断线），不销毁不重载
-                log.info("[ToolWindow] service unreachable (page kept as-is): ${failure.title}")
+                log.info("[ToolWindow] service unreachable (page still shown): ${failure.title}")
             }
         }
     }
@@ -167,6 +184,11 @@ class MyToolWindow(private val project: Project) : Disposable {
      *
      * 不用整块红字——服务没起是常见状态，不是错误。
      */
+    private companion object {
+        /** 连续失败几轮（每轮 5s）才把正在显示的页面换成占位提示。 */
+        const val FAILURES_BEFORE_DROPPING_PAGE = 2
+    }
+
     private fun showMessage(title: String, hint: String? = null) {
         val key = "$title\u0000${hint.orEmpty()}"
         if (shownMessage == key) return

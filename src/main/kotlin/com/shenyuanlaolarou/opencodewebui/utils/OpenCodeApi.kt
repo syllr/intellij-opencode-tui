@@ -26,13 +26,13 @@ object OpenCodeApi {
     /**
      * 查询某个项目目录下**最近更新**的一条会话。
      *
-     * @param directory 项目绝对路径；null 时不按目录过滤（返回全局最近一条）
+     * @param directory 项目绝对路径
      * @return `Success(sessionId)` / `Success(null)`（服务活着但该项目没有会话）/
      *         `Unauthorized`（密码被拒）/ `Unavailable`（连不上）/ `Failure`（接口报错）
      */
     fun latestSession(
         endpoint: ServiceEndpoint,
-        directory: String?,
+        directory: String,
         timeoutMs: Int = SERVICE_PROBE_TIMEOUT_MS,
     ): OpenCodeApiResult<String?> {
         val headers = mapOf("Authorization" to endpoint.basicAuthorization(), "Accept" to "application/json")
@@ -46,7 +46,7 @@ object OpenCodeApi {
     }
 
     /**
-     * 会话查询的查询串。带项目目录时**两个参数一起发**：
+     * 会话查询的查询串。**两个参数一起发**：
      *
      * - `directory=<项目>`：列表过滤，决定返回哪个项目的会话
      * - `location[directory]=<项目>`：这次请求的默认 location。opencode 的解析顺序是
@@ -56,13 +56,9 @@ object OpenCodeApi {
      *   不带它就会落到服务进程的 cwd——通常是家目录（UI 里显示成 `yutao`），
      *   等于每 5s 把那个项目"复活"一次。
      */
-    internal fun sessionQuery(directory: String?): String = buildString {
-        append("?limit=1&order=desc")
-        if (directory != null) {
-            val encoded = URLEncoder.encode(directory, StandardCharsets.UTF_8.name())
-            append("&directory=").append(encoded)
-            append("&").append(LOCATION_DIRECTORY).append("=").append(encoded)
-        }
+    internal fun sessionQuery(directory: String): String {
+        val encoded = URLEncoder.encode(directory, StandardCharsets.UTF_8.name())
+        return "?limit=1&order=desc&directory=$encoded&$LOCATION_DIRECTORY=$encoded"
     }
 
     /**

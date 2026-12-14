@@ -17,15 +17,6 @@
                 text="Open OpenCode Web UI"
                 description="Open or focus the OpenCodeWeb tool window (no default shortcut; bind one in Settings | Keymap)"/>
 
-        <!-- Copy as Prompt - 在编辑器右键菜单添加选项 -->
-        <action id="com.shenyuanlaolarou.opencodewebui.CopyAsPrompt"
-                class="com.shenyuanlaolarou.opencodewebui.actions.CopyAsPromptAction"
-                text="Copy as Prompt"
-                description="Copy selected text as prompt to clipboard">
-            <add-to-group group-id="EditorPopupMenu" anchor="after" relative-to-action="$Paste"/>
-            <add-to-group group-id="CutCopyPasteGroup" anchor="after" relative-to-action="$Copy"/>
-        </action>
-
     </actions>
 
     <extensions defaultExtensionNs="com.intellij">

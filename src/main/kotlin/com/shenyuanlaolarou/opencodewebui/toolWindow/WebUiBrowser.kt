@@ -1,8 +1,10 @@
 package com.shenyuanlaolarou.opencodewebui.toolWindow
 
 import com.intellij.ide.BrowserUtil
+import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.diagnostic.thisLogger
+import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
 import com.intellij.ui.jcef.JBCefApp
 import com.intellij.ui.jcef.JBCefBrowser
@@ -39,14 +41,15 @@ import javax.swing.JComponent
  * 只建浏览器，不碰服务进程：不 start / stop / restart opencode。
  */
 class WebUiBrowser(
-    private val project: com.intellij.openapi.project.Project,
+    private val project: Project,
     private val endpoint: ServiceEndpoint,
     private val targetUrl: String,
-) : com.intellij.openapi.Disposable {
+) : Disposable {
 
     private val log = thisLogger()
     private val browser: JBCefBrowser
     private val requestHandler: CefRequestHandlerAdapter
+    private val contextMenu = BrowserContextMenu()
 
     /** Emacs 映射的"焦点祖先"：焦点落在它内部时才拦截按键。 */
     private val keyboardRoot: JComponent
@@ -94,9 +97,11 @@ class WebUiBrowser(
         }
 
         browser.jbCefClient.addRequestHandler(requestHandler, browser.cefBrowser)
+        browser.jbCefClient.addContextMenuHandler(contextMenu, browser.cefBrowser)
         Disposer.register(this) {
             EmacsKeyHandler.uninstall(keyboardRoot)
             IdeShortcutBridge.uninstall(keyboardRoot)
+            runCatching { browser.jbCefClient.removeContextMenuHandler(contextMenu, browser.cefBrowser) }
             runCatching { browser.jbCefClient.removeRequestHandler(requestHandler, browser.cefBrowser) }
             runCatching { browser.dispose() }
         }

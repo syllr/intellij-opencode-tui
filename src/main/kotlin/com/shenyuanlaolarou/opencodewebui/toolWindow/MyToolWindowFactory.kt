@@ -28,9 +28,8 @@ class MyToolWindowFactory : ToolWindowFactory, DumbAware {
         }
     }
 
-    override suspend fun isApplicableAsync(project: Project) = true
-
     companion object {
-        internal const val OPCODE_WEB_TOOL_WINDOW_ID = "OpenCodeWeb"
+        /** 与 `plugin.xml` 里 `<toolWindow id="…">` 保持一致。 */
+        internal const val TOOL_WINDOW_ID = "OpenCodeWeb"
     }
 }

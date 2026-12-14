@@ -1,7 +1,5 @@
 # opencode-web-ui
 
-![Build](https://github.com/syllr/intellij-opencode-web/workflows/Build/badge.svg)
-
 把 **opencode 的 Web UI** 直接嵌进 JetBrains IDE 的右侧工具窗口，和 opencode 桌面版/终端
 用的是**同一个服务**——在 IDE 里发的消息，桌面版立刻可见；反之亦然。
 
@@ -45,9 +43,11 @@ opencode v2 是 client/server 架构：一个后台服务独占数据库，`/api
   （下/上/行尾/行首/左/右），`Ctrl+W` 删除上一个单词；`Cmd+,` 归 IDEA（打开 IDE 设置），
   `Cmd+K` 等 opencode 自己的键位留在页面
 - 外部链接走系统浏览器
-- **Copy as Prompt**：编辑器里选中代码 → 右键 → 复制为带文件路径与行号的 prompt 文本
+- **右键菜单**：Reload / Back / Forward / Copy / Open Link in Browser / Copy Link
 - **打开工具窗口的 Action**：`Open OpenCode Web UI`（不绑默认快捷键，去
   `Settings | Keymap` 搜这个名字自己绑）
+- **服务掉线**：连续两轮（≈10s）探测不到服务时，把死页面换成"OpenCode Desktop is not running"提示；
+  服务回来自动重建浏览器并定位到项目最新会话
 
 <!-- Plugin description -->
 
@@ -62,8 +62,6 @@ Requires IntelliJ Platform 2026.3+ and OpenCode 2.x running locally (Desktop or 
 The plugin never starts, stops or restarts the OpenCode service; it only discovers it through
 `service.json` and signs in with the service's own `?auth_token=` parameter.
 
-Also provides **Copy as Prompt**: copy the current selection as a prompt with file path and line numbers.
-
 <!-- Plugin description end -->
 
 ## 开发
@@ -74,7 +72,7 @@ Also provides **Copy as Prompt**: copy the current selection as a prompt with fi
 ./gradlew buildPlugin   # 产物在 build/distributions/
 ```
 
-架构与决策见 `DESIGN.md`，行为约束见 `SPEC.md`，开发规则见 `AGENTS.md`。
+开发规则、架构约束与踩坑见 `AGENTS.md`。
 
 ## 许可
 

@@ -9,8 +9,8 @@ import java.nio.charset.StandardCharsets
 /**
  * 极薄的 HTTP 层：只做"带凭据的 GET"。
  *
- * 所有请求都指向 opencode 服务的 `/api/…`；鉴权要么是 Basic（插件自己调 API），
- * 要么是 Web UI 会话 cookie（校验 JCEF 里已有的登录态）。
+ * 只用于插件自己调 opencode 服务的 `/api/…` 与根地址，鉴权固定是
+ * `Authorization: Basic base64("opencode:<password>")`。内嵌页面的登录态不经过这里。
  */
 internal object HttpHelper {
 
@@ -31,9 +31,9 @@ internal object HttpHelper {
     /**
      * 发 GET 请求。
      *
-     * @param headers 额外请求头（`Authorization` / `Cookie` / `Accept`）
+     * @param headers 额外请求头（`Authorization` / `Accept`）
      */
-    fun get(url: String, headers: Map<String, String> = emptyMap(), timeoutMs: Int = DEFAULT_TIMEOUT_MS): Response {
+    fun get(url: String, headers: Map<String, String>, timeoutMs: Int): Response {
         return try {
             val conn = URI.create(url).toURL().openConnection() as HttpURLConnection
             conn.requestMethod = "GET"
@@ -52,8 +52,6 @@ internal object HttpHelper {
             Response.Failure(-1, e.message ?: "Unknown error")
         }
     }
-
-    private const val DEFAULT_TIMEOUT_MS = 8_000
 
     private fun HttpURLConnection.readBody(): String = try {
         inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }

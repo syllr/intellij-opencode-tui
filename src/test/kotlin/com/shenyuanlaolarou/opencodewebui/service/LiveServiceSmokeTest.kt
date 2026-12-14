@@ -1,5 +1,6 @@
 package com.shenyuanlaolarou.opencodewebui.service
 
+import com.shenyuanlaolarou.opencodewebui.SERVICE_PROBE_TIMEOUT_MS
 import com.shenyuanlaolarou.opencodewebui.utils.HttpHelper
 import com.shenyuanlaolarou.opencodewebui.utils.OpenCodeApi
 import com.shenyuanlaolarou.opencodewebui.utils.OpenCodeApiResult
@@ -91,7 +92,11 @@ class LiveServiceSmokeTest {
             String(Base64.getDecoder().decode(token), StandardCharsets.UTF_8),
         )
 
-        val response = HttpHelper.get("${endpoint.baseUrl}/api/session?limit=1&auth_token=$token")
+        val response = HttpHelper.get(
+            "${endpoint.baseUrl}/api/session?limit=1&auth_token=$token",
+            emptyMap(),
+            SERVICE_PROBE_TIMEOUT_MS,
+        )
         assertTrue("server rejected ?auth_token= credentials: $response", response is HttpHelper.Response.Ok)
     }
 }
