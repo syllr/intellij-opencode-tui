@@ -15,9 +15,10 @@ import com.intellij.ui.content.ContentFactory
 class OpenCodeToolWindowFactory : ToolWindowFactory, DumbAware {
 
     override fun createToolWindowContent(project: Project, toolWindow: ToolWindow) {
-        // plugin.xml 的 displayName 对第三方工具窗不生效；标题在代码里设
-        toolWindow.setTitle(TITLE)
-        toolWindow.setStripeTitle(TITLE)
+        // 工具窗头部不显示文字标题（header 里的 idLabel 用的是 stripeTitle），
+        // 只保留右侧 stripe 上的 OpenCode 图标，节省横向空间。
+        toolWindow.setTitle("")
+        toolWindow.setStripeTitle("")
 
         val panel = SessionsPanel(project, toolWindow)
         val content = ContentFactory.getInstance().createContent(panel.component(), "Sessions", false)

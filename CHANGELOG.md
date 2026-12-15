@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+## [2.0.8] - 2026-12-15
+
+### Changed
+
+- 目标 session 菜单从 Swing `JPopupMenu` 改为 IntelliJ 原生 `ActionGroupPopup`：原生样式、支持直接打字过滤、键盘导航；当前目标显示 `AllIcons.Actions.Checked`
+- 工具窗 header 不再显示 `OpenCode` 文字（`title` / `stripeTitle` 置空），仅保留 stripe 上的 OpenCode 图标，节省横向空间
+- 点击已添加批注的 gutter 图标改为在图标下方弹卡片（评论/位置/目标 session/引用代码/Delete），再次点击关闭；去掉悬停 tooltip
+- 已存在 note 的行不再显示 Gutter 悬停添加图标；悬停添加在有选区时只对选区内行使用整个选区
+- Code Notes 发送文本不再给代码块加语言标识（location 已包含文件路径）
+
 ## [2.0.7] - 2026-12-15
 
 ### Added

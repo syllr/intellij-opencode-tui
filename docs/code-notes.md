@@ -225,8 +225,9 @@ highlighter.gutterIconRenderer = HoverAddGutterRenderer(editor, line)
   - 有目标：`Add to <名称>`，名称用 `UiText.ellipsize(name, buttonFontMetrics, 120px)` 截断，
     不会因长 session 标题把按钮撑开
 - 目标菜单：
+  - 使用 IntelliJ 原生 `JBPopupFactory.createActionGroupPopup`（`SPEEDSEARCH`，可直接打字过滤）
   - 按 `OpenCodeSessionsStore.sessions()` 顺序列出 session，末尾 `New session`
-  - 当前 `lastChoice` 项前显示 `✓`
+  - 当前 `lastChoice` 项显示 `AllIcons.Actions.Checked` 图标，`New session` 未选中时显示 `AllIcons.General.Add`
   - 选中某一项只是更新按钮文字（见上）
 - 箭头按钮是通过 `attachDropdownButton()` 在 `init()` 后插入标准按钮面板的（`okButton.parent.add(arrow, index+1)`），
   后续如果 IntelliJ 改了 `DialogWrapper` 按钮布局需要复查这里。

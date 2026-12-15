@@ -1,8 +1,14 @@
 package com.shenyuanlaolarou.opencodewebui.review
 
+import com.intellij.icons.AllIcons
+import com.intellij.openapi.actionSystem.AnAction
+import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.actionSystem.DefaultActionGroup
+import com.intellij.openapi.actionSystem.impl.SimpleDataContext
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.openapi.ui.ValidationInfo
+import com.intellij.openapi.ui.popup.JBPopupFactory
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBTextArea
@@ -19,9 +25,7 @@ import java.awt.event.KeyEvent
 import javax.swing.AbstractAction
 import javax.swing.JButton
 import javax.swing.JComponent
-import javax.swing.JMenuItem
 import javax.swing.JPanel
-import javax.swing.JPopupMenu
 import javax.swing.KeyStroke
 import javax.swing.text.DefaultEditorKit
 
@@ -58,7 +62,6 @@ internal class AddCodeNoteDialog(
     private val preferences = CodeNotePreferences.getInstance(project)
     private var lastChoice: TargetChoice? = preferences.lastTarget(sessions)
     private var selectedChoice: TargetChoice? = null
-    private var targetMenu: JPopupMenu? = null
 
     init {
         title = "Add Note for Agent"
@@ -169,9 +172,9 @@ internal class AddCodeNoteDialog(
         TargetChoice.NewSession -> lastChoice is TargetChoice.NewSession
     }
 
+    /** 用 IntelliJ 原生 ActionGroupPopup 展示目标菜单（支持直接打字过滤）。 */
     private fun showTargetMenu(anchor: Component) {
-        if (targetMenu?.isVisible == true) return
-        val menu = JPopupMenu()
+        val group = DefaultActionGroup()
         val usedNames = mutableMapOf<String, Int>()
         sessions.forEach { session ->
             val baseName = session.title.ifBlank { session.id }
@@ -179,17 +182,36 @@ internal class AddCodeNoteDialog(
             usedNames[baseName] = count
             val label = if (count == 1) baseName else "$baseName ($count)"
             val choice = TargetChoice.Session(session)
-            val item = JMenuItem((if (isLastChoice(choice)) "✓ " else "   ") + label)
-            item.addActionListener { chooseTarget(choice) }
-            menu.add(item)
+            val action = object : AnAction(label) {
+                override fun actionPerformed(e: AnActionEvent) {
+                    chooseTarget(choice)
+                }
+            }
+            if (isLastChoice(choice)) action.templatePresentation.icon = AllIcons.Actions.Checked
+            group.add(action)
         }
-        if (sessions.isNotEmpty()) menu.addSeparator()
+        if (sessions.isNotEmpty()) group.addSeparator()
         val newChoice = TargetChoice.NewSession
-        val newItem = JMenuItem((if (isLastChoice(newChoice)) "✓ " else "   ") + "New session")
-        newItem.addActionListener { chooseTarget(newChoice) }
-        menu.add(newItem)
-        targetMenu = menu
-        menu.show(anchor, 0, anchor.height)
+        val newAction = object : AnAction("New session") {
+            override fun actionPerformed(e: AnActionEvent) {
+                chooseTarget(newChoice)
+            }
+        }
+        newAction.templatePresentation.icon = if (isLastChoice(newChoice)) {
+            AllIcons.Actions.Checked
+        } else {
+            AllIcons.General.Add
+        }
+        group.add(newAction)
+
+        val popup = JBPopupFactory.getInstance().createActionGroupPopup(
+            "Select Session",
+            group,
+            SimpleDataContext.getProjectContext(project),
+            JBPopupFactory.ActionSelectionAid.SPEEDSEARCH,
+            true,
+        )
+        popup.showUnderneathOf(anchor)
     }
 
     /**
