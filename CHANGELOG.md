@@ -4,10 +4,24 @@
 
 ## [Unreleased]
 
+## [2.0.10] - 2026-12-15
+
+### Added
+
+- Add Note 弹窗新增 `Send TUI` 按钮：可直接发送到目标 session；`Add Note` 按钮先加入 Code Notes，稍后再批量发送
+- Add Note 弹窗快捷键：`Enter` 加入 Code Notes，`Cmd+Enter`（Windows/Linux 为 `Ctrl+Enter`）立即发送到 TUI
+- Add Note 弹窗底部按钮行改为铺满宽度：`Cancel` 贴左，目标下拉框占满中间剩余宽度并显示当前 session 标题，`Send TUI` / `Add Note` 贴右（标题过长保留开头、末尾省略，tooltip 显示完整标题）
+- Code Notes 点击 `Send` 后自动切换到对应终端 tab 并聚焦；新开的会话也会在启动完成后自动发送
+
+### Fixed
+
+- 修复 Code Notes 列表 / Sessions 列表按 `Cmd+C` / `Ctrl+C` 复制时落成数据类 `toString()` 的问题：Code Notes 行复制 note 正文，Sessions 行复制 `id: ...\ntitle: ...` 会话信息
+
 ## [2.0.9] - 2026-12-15
 
 ### Added
 
+- Sessions 列表右键菜单：`Copy Session Info`，复制会话的 id 与 title（`id: <id>\ntitle: <title>`）
 - **路径级 Code Note**：Project 目录树右键 `Add Note for Agent (...)`，支持单个/多个文件与目录（可混合）；一条 note 保存路径集合，发送时按 `# User Request N` 分组（正文直接在该标题下）、`## Paths` 列出路径（目录以 `/` 结尾），不带文件内容（由 agent 自己读取）
 - **上下文快捷键 `Ctrl+\`**（`OpenCode.ContextPrompt`）：光标在编辑器且有非空选区时执行 `Copy as Prompt`；焦点在 Project 目录树且选中路径时创建路径级 Code Note（Mac 上用 `replace-all` 去掉默认键在 Mac 上自动映射出的 `Cmd+\`，确保只保留 `Ctrl+\`）
 - **迁移 `Copy as Prompt` / `Copy Diagnostics as Prompt`**（原 `idea-mcp-enhance` 插件）：输出格式与原实现一致（选区 prompt 带语言标识围栏与结尾 `TRAILING_BLANK`；诊断列表稳定排序）；两个动作都放入编辑器右键 `Copy / Paste Special` 子菜单，`Copy Diagnostics as Prompt` 不占快捷键

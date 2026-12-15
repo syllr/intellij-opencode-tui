@@ -9,17 +9,13 @@ import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.wm.ToolWindow
-import com.intellij.terminal.frontend.toolwindow.TerminalToolWindowTab
-import com.intellij.terminal.frontend.view.TerminalViewSessionState
 import com.intellij.ui.JBColor
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBList
 import com.intellij.ui.components.JBScrollPane
-import com.intellij.util.concurrency.AppExecutorUtil
 import com.intellij.util.ui.JBUI
 import com.shenyuanlaolarou.opencodewebui.terminal.OpenCodeSession
 import com.shenyuanlaolarou.opencodewebui.terminal.OpenCodeSessionsStore
-import com.shenyuanlaolarou.opencodewebui.terminal.OpenCodeTerminals
 import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Component
@@ -54,8 +50,6 @@ import javax.swing.ListSelectionModel
 internal class CodeNotesSection(
     private val project: Project,
     private val toolWindow: ToolWindow,
-    private val openSession: (OpenCodeSession) -> TerminalToolWindowTab?,
-    private val openNewSession: () -> TerminalToolWindowTab?,
     private val onVisibilityChanged: (Boolean) -> Unit = {},
 ) {
     private data class Group(
@@ -82,6 +76,13 @@ internal class CodeNotesSection(
     }
 
     private val list: JBList<Row> = object : JBList<Row>(model) {
+        /** Cmd/Ctrl+C 复制选中行时给出可读文本，避免 JBList 默认复制数据类 toString()。 */
+        override fun itemToText(index: Int, element: Row?): String? = when (element) {
+            is Row.NoteRow -> element.note.text
+            is Row.Header -> null
+            null -> null
+        }
+
         override fun getToolTipText(event: MouseEvent): String? {
             val index = locationToIndex(event.point)
             if (index < 0) return null
@@ -304,62 +305,11 @@ internal class CodeNotesSection(
 
     private fun sendGroup(group: Group) {
         if (!group.sendable || group.notes.isEmpty()) return
-        val session = group.session
-        if (group.isNewSession || session == null) {
-            val tab = openNewSession() ?: return
-            waitForNewSessionReadyAndSend(tab, group.notes)
-            return
-        }
-        val existingTab = openTerminalEntries().firstOrNull { it.sessionId == session.id }?.tab
-        if (existingTab != null) {
-            sendNotesTo(existingTab, group.notes)
-        } else {
-            val tab = openSession(session) ?: return
-            waitForNewSessionReadyAndSend(tab, group.notes)
-        }
-    }
-
-    private fun openTerminalEntries(): List<OpenCodeTerminals.Entry> {
-        val contents = toolWindow.contentManager.contents
-        return OpenCodeTerminals.getInstance(project).all()
-            .filter { entry -> contents.any { it === entry.tab.content } }
-    }
-
-    /** 新打开/新建的终端需要等 TUI 启动完成后再输入，避免文本被 shell 吞掉。 */
-    private fun waitForNewSessionReadyAndSend(tab: TerminalToolWindowTab, notes: List<CodeNote>) {
-        AppExecutorUtil.getAppExecutorService().execute {
-            val deadline = System.currentTimeMillis() + NEW_SESSION_READY_TIMEOUT_MS
-            while (System.currentTimeMillis() < deadline &&
-                tab.view.sessionState.value !is TerminalViewSessionState.Running
-            ) {
-                Thread.sleep(POLL_INTERVAL_MS)
-            }
-            // 给 opencode TUI 一点初始化时间
-            Thread.sleep(NEW_SESSION_TUI_SETTLE_MS)
-            ApplicationManager.getApplication().invokeLater {
-                if (!project.isDisposed) sendNotesTo(tab, notes)
-            }
-        }
-    }
-
-    private fun sendNotesTo(tab: TerminalToolWindowTab, notes: List<CodeNote>) {
-        if (notes.isEmpty()) return
-        val name = tab.content.displayName?.takeIf { it.isNotBlank() } ?: "OpenCode session"
-        if (tab.view.sessionState.value !is TerminalViewSessionState.Running) {
-            notify("OpenCode terminal \"$name\" is not ready yet. Wait for the session to start and try again.", NotificationType.WARNING)
-            return
-        }
-        val markdown = CodeNoteText.render(notes)
-        val sent = tab.view.createSendTextBuilder()
-            .useBracketedPasteMode()
-            .shouldExecute()
-            .trySend(markdown)
-        if (sent) {
-            // 只移除发送成功的批注；等待新会话期间新加的批注保留
-            service.removeAll(notes.map { it.id })
-        } else {
-            notify("Failed to send code notes to \"$name\". Make sure the OpenCode session is running.", NotificationType.ERROR)
-        }
+        CodeNotesSender.send(
+            project = project,
+            notes = group.notes,
+            session = group.session.takeUnless { group.isNewSession },
+        )
     }
 
     private fun openNote(note: CodeNote) {
@@ -607,9 +557,6 @@ internal class CodeNotesSection(
         const val MAX_NOTE_LINES = 3
         const val MAX_QUOTE_LINES = 4
         const val ACTION_COLUMN_WIDTH = 56
-        const val POLL_INTERVAL_MS = 100L
-        const val NEW_SESSION_READY_TIMEOUT_MS = 20_000L
-        const val NEW_SESSION_TUI_SETTLE_MS = 1_500L
 
     }
 }

@@ -34,6 +34,7 @@
   - 顶部搜索框按标题/会话 ID 过滤；标题行显示 `All sessions (N)` / `x of N sessions`
   - 点某条会话 → 在本工具窗新开终端 tab，执行 `opencode --session <id>`；终端 tab 可关闭，Sessions 页常驻
   - 每条会话右侧有删除按钮 → 直接执行 `opencode session delete <id>` 并刷新列表
+  - 会话行右键 → `Copy Session Info` 复制会话 ID 与标题
   - 点 `New session` → 执行普通 `opencode`
   - 列表数据来自 `opencode session list -n 100000 --format json`（CLI 默认只返回 100 条，传大 `-n` 取全部；CLI 自己处理服务发现/后台服务）
   - 启动时通过 `OPENCODE_CLI_CONFIG_CONTENT='{"tabs":{"mode":"off"}}'` 关掉 TUI 自带的二级会话 tab 条（外层工具窗已经有 tab）
@@ -41,7 +42,8 @@
 - **Code Notes**：
   - 编辑器 Gutter 悬停图标或右键 `Add Note for Agent` 给选中行/选区加批注；点击已有批注图标查看/删除
   - Project 目录树右键 `Add Note for Agent (This File / This Folder / Selected Items)` 给选中的文件/目录（支持多选和混合选择）加路径级批注，目录路径以 `/` 结尾，发送时不带文件内容
-  - Sessions 页底部按目标 session 分组发送到 OpenCode TUI 终端
+  - Add Note 弹窗支持 `Send to TUI`（立即发送到目标 session）或先加入 Code Notes，之后再批量 `Send`
+  - Sessions 页底部按目标 session 分组发送到 OpenCode TUI 终端；发送后自动切到对应终端 tab
 - **`Ctrl+\` 上下文动作**：编辑器有选区 → `Copy as Prompt`；Project 目录树选中路径 → 添加路径级 Code Note
 - 编辑器右键 `Copy / Paste Special` 子菜单：`Copy as Prompt`、`Copy Diagnostics as Prompt`（迁移自 idea-mcp-enhance）
 

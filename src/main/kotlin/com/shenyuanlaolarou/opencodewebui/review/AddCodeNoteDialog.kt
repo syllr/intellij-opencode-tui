@@ -18,7 +18,9 @@ import java.awt.BorderLayout
 import java.awt.Component
 import java.awt.Container
 import java.awt.Dimension
+import java.awt.FlowLayout
 import java.awt.Insets
+import java.awt.Toolkit
 import java.awt.event.ActionEvent
 import java.awt.event.InputEvent
 import java.awt.event.KeyEvent
@@ -27,6 +29,7 @@ import javax.swing.JButton
 import javax.swing.JComponent
 import javax.swing.JPanel
 import javax.swing.KeyStroke
+import javax.swing.SwingConstants
 import javax.swing.text.DefaultEditorKit
 
 /**
@@ -51,6 +54,8 @@ internal class AddCodeNoteDialog(
         data object NewSession : TargetChoice
     }
 
+    enum class SubmitMode { AddNote, SendNow }
+
     private val noteArea = JBTextArea().apply {
         lineWrap = true
         wrapStyleWord = true
@@ -62,6 +67,18 @@ internal class AddCodeNoteDialog(
     private val preferences = CodeNotePreferences.getInstance(project)
     private var lastChoice: TargetChoice? = preferences.lastTarget(sessions)
     private var selectedChoice: TargetChoice? = null
+    private var submitMode: SubmitMode = SubmitMode.AddNote
+    private var pendingSubmitMode: SubmitMode? = null
+
+    private val sendButton = JButton("Send TUI").apply {
+        toolTipText = "Send this note to the selected session now"
+        addActionListener { doSendNow() }
+    }
+
+    private val targetButton = JButton().apply {
+        horizontalAlignment = SwingConstants.LEFT
+        addActionListener { showTargetMenu(this) }
+    }
 
     init {
         title = "Add Note for Agent"
@@ -69,7 +86,6 @@ internal class AddCodeNoteDialog(
         installShortcuts()
         init()
         updatePrimaryButtonText()
-        attachDropdownButton()
     }
 
     override fun createCenterPanel(): JComponent {
@@ -101,64 +117,89 @@ internal class AddCodeNoteDialog(
      * 主按钮 / Enter：有上次选中的目标就直接保存到它；没有则弹出目标菜单。
      */
     override fun doOKAction() {
+        submit(SubmitMode.AddNote)
+    }
+
+    private fun doSendNow() {
+        submit(SubmitMode.SendNow)
+    }
+
+    private fun submit(mode: SubmitMode) {
         if (noteArea.text.isBlank()) {
             noteArea.requestFocusInWindow()
             return
         }
         val remembered = lastChoice
         if (remembered != null) {
-            selectedChoice = remembered
-            preferences.remember(remembered)
-            super.doOKAction()
+            finish(mode, remembered)
             return
         }
-        val anchor: Component = getButton(getOKAction()) ?: noteArea
+        pendingSubmitMode = mode
+        val anchor: Component = if (mode == SubmitMode.SendNow) {
+            sendButton
+        } else {
+            getButton(getOKAction()) ?: noteArea
+        }
         showTargetMenu(anchor)
+    }
+
+    private fun finish(mode: SubmitMode, choice: TargetChoice) {
+        selectedChoice = choice
+        submitMode = mode
+        preferences.remember(choice)
+        super.doOKAction()
     }
 
     fun noteText(): String = noteArea.text
 
     fun selectedChoice(): TargetChoice = selectedChoice ?: TargetChoice.NewSession
 
-    private fun attachDropdownButton() {
-        val okButton = getButton(getOKAction()) ?: return
-        val parent = okButton.parent ?: return
-        val arrow = JButton("▾").apply {
-            toolTipText = "Choose another session"
-            isFocusable = false
-            margin = Insets(0, 6, 0, 6)
-            addActionListener { showTargetMenu(this) }
+    fun submitMode(): SubmitMode = submitMode
+
+    /**
+     * 自定义底部按钮行：Cancel 贴左边缘，目标下拉框占满中间剩余宽度，Send TUI / Add Note 贴右边缘。
+     */
+    override fun createSouthPanel(
+        leftButtons: List<JButton>,
+        rightButtons: List<JButton>,
+        showLeftSideActions: Boolean,
+    ): JPanel {
+        val cancelButton = getButton(getCancelAction())
+        val okButton = getButton(getOKAction())
+
+        val left = JPanel(FlowLayout(FlowLayout.LEFT, 0, 0)).apply {
+            isOpaque = false
+            leftButtons.forEach { add(it) }
+            if (cancelButton != null) add(cancelButton)
         }
-        val height = okButton.preferredSize.height
-        val width = JBUI.scale(26)
-        arrow.preferredSize = Dimension(width, height)
-        arrow.minimumSize = Dimension(width, height)
-        arrow.maximumSize = Dimension(width, height)
-        arrow.alignmentY = okButton.alignmentY
-        val index = parent.components.indexOf(okButton)
-        if (index >= 0) parent.add(arrow, index + 1) else parent.add(arrow)
-        parent.revalidate()
-        parent.repaint()
+        val right = JPanel(FlowLayout(FlowLayout.RIGHT, JBUI.scale(8), 0)).apply {
+            isOpaque = false
+            add(sendButton)
+            if (okButton != null) add(okButton)
+        }
+        targetButton.margin = Insets(4, 10, 4, 10)
+        targetButton.alignmentY = 0.5f
+
+        return JPanel(BorderLayout(JBUI.scale(8), 0)).apply {
+            border = JBUI.Borders.emptyTop(8)
+            add(left, BorderLayout.WEST)
+            add(targetButton, BorderLayout.CENTER)
+            add(right, BorderLayout.EAST)
+        }
     }
 
     private fun updatePrimaryButtonText() {
-        val choice = lastChoice
-        val button = getButton(getOKAction())
-        val text = if (choice == null) {
-            "Add to..."
-        } else {
-            val name = targetLabel(choice)
-            val fm = button?.getFontMetrics(button.font)
-            val shown = if (fm != null) {
-                UiText.ellipsize(name, fm, JBUI.scale(MAX_BUTTON_NAME_WIDTH))
-            } else {
-                name
-            }
-            "Add to $shown"
-        }
+        val text = "Add Note"
         setOKButtonText(text)
         // 某些主题下 setOKButtonText 不会立即刷新已创建按钮的文本，这里同步一下
+        val button = getButton(getOKAction())
         button?.text = text
+        val target = targetLabel(lastChoice ?: TargetChoice.NewSession)
+        val fm = targetButton.getFontMetrics(targetButton.font)
+        val shown = UiText.ellipsize(target, fm, JBUI.scale(150))
+        targetButton.text = "$shown  ▾"
+        targetButton.toolTipText = "Target session: $target"
+        sendButton.toolTipText = "Send this note now to $target"
         button?.parent?.revalidate()
         button?.parent?.repaint()
     }
@@ -222,6 +263,9 @@ internal class AddCodeNoteDialog(
     private fun chooseTarget(choice: TargetChoice) {
         lastChoice = choice
         updatePrimaryButtonText()
+        val pending = pendingSubmitMode ?: return
+        pendingSubmitMode = null
+        finish(pending, choice)
     }
 
     private fun installShortcuts() {
@@ -232,6 +276,17 @@ internal class AddCodeNoteDialog(
         actionMap.put("opencode-submit-note", object : AbstractAction() {
             override fun actionPerformed(e: ActionEvent) {
                 if (noteArea.text.isNotBlank()) doOKAction()
+            }
+        })
+
+        val sendNowMask = Toolkit.getDefaultToolkit().menuShortcutKeyMaskEx
+        inputMap.put(
+            KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, sendNowMask),
+            "opencode-send-note-now",
+        )
+        actionMap.put("opencode-send-note-now", object : AbstractAction() {
+            override fun actionPerformed(e: ActionEvent) {
+                if (noteArea.text.isNotBlank()) doSendNow()
             }
         })
 
@@ -249,8 +304,4 @@ internal class AddCodeNoteDialog(
         })
     }
 
-    private companion object {
-        /** 按钮里 session 名称的最大像素宽度（超出用 … 截断，避免按钮被长标题撑开）。 */
-        const val MAX_BUTTON_NAME_WIDTH = 120
-    }
 }

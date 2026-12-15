@@ -218,30 +218,30 @@ highlighter.gutterIconRenderer = HoverAddGutterRenderer(editor, line)
 
 ### 弹窗交互（`AddCodeNoteDialog`）
 
-- `title = "Add Note for Agent"`，多行 `JBTextArea`，底部标准 `DialogWrapper` 按钮：
+- `title = "Add Note for Agent"`，多行 `JBTextArea`，底部按钮：
   - `Cancel`
-  - `Add to ...` 主按钮 + 右侧注入的 `▾` 小按钮（split button）
+  - `Add Note`：先加入 Code Notes，稍后批量发送
+  - `Send TUI`：立即发送到目标 session
+  - 目标下拉框：放在 `Cancel` 右边、`Send TUI` 左边，显示当前 session 标题
 - 快捷键（在 `noteArea` 上装 InputMap/ActionMap）：
-  - `Enter`：有上次目标 → 直接提交；没有 → 打开目标菜单
+  - `Enter`：加入 Code Notes（没有目标时先打开目标菜单）
+  - `Cmd+Enter`（Windows/Linux 为 `Ctrl+Enter`）：立即发送到 TUI（等价 `Send TUI`）
   - `Shift+Enter`：换行
   - `Esc`：取消
-- **菜单选目标不立即提交**：`chooseTarget(choice)` 只更新 `lastChoice` 和主按钮文字，不关闭弹窗、不持久化；
-  真正点主按钮或按 Enter（`doOKAction`）时才把 `selectedChoice` 定下并调用 `preferences.remember(...)`
-- `AddCodeNoteDialog.doOKAction()`：
+- **下拉菜单选目标不立即提交**：`chooseTarget(choice)` 只更新 `lastChoice`、目标下拉框文字和按钮 tooltip，不关闭弹窗、不持久化
+- 点 `Add to Code Notes` / `Send to TUI`（或按 Enter 执行 Add）时：
   - 内容为空 → 焦点回输入框，不提交
-  - `lastChoice != null` → `selectedChoice = lastChoice`、`preferences.remember(lastChoice)`、`super.doOKAction()`
-  - `lastChoice == null` → 弹出目标菜单
-- 主按钮文字：
-  - 无目标：`Add to...`
-  - 有目标：`Add to <名称>`，名称用 `UiText.ellipsize(name, buttonFontMetrics, 120px)` 截断，
-    不会因长 session 标题把按钮撑开
+  - 已有目标 → 记录目标、设置 `SubmitMode`、调用 `super.doOKAction()`
+  - 还没有目标 → 弹出目标菜单；选中后继续执行刚才的 Add / Send 动作
+- 底部按钮行铺满对话框宽度：`Cancel` 贴左，目标下拉框占满中间剩余宽度（显示 `<session 标题> ▾`，过长时保留开头、末尾省略），`Send TUI` / `Add Note` 贴右，两个按钮共用同一个目标
+- `CodeNoteCreator` 收到 `SubmitMode.SendNow` 时把 note 交给 `CodeNotesSender` 立即发送；普通 Add 只写入 Code Notes
 - 目标菜单：
   - 使用 IntelliJ 原生 `JBPopupFactory.createActionGroupPopup`（`SPEEDSEARCH`，可直接打字过滤）
   - 按 `OpenCodeSessionsStore.sessions()` 顺序列出 session，末尾 `New session`
   - 当前 `lastChoice` 项显示 `AllIcons.Actions.Checked` 图标，`New session` 未选中时显示 `AllIcons.General.Add`
-  - 选中某一项只是更新按钮文字（见上）
-- 箭头按钮是通过 `attachDropdownButton()` 在 `init()` 后插入标准按钮面板的（`okButton.parent.add(arrow, index+1)`），
-  后续如果 IntelliJ 改了 `DialogWrapper` 按钮布局需要复查这里。
+  - 选中某一项只更新目标（箭头菜单）；如果是按钮触发的待提交动作，则继续完成提交
+- 按钮是通过 `attachActionButtons()` 在 `init()` 后插入标准按钮面板的，后续如果 IntelliJ 改了
+  `DialogWrapper` 按钮布局需要复查这里。
 
 ### 记住上次目标
 
@@ -283,10 +283,11 @@ highlighter.gutterIconRenderer = HoverAddGutterRenderer(editor, line)
 2. 已有 session：先查 `OpenCodeTerminals` 里是否已有该 sessionId 的打开终端 tab
    - 有 → 直接发
    - 没有 → `openSession(session)` 用 `opencode --session <id>` 打开后发
-3. 新打开的终端需要等待就绪：`waitForNewSessionReadyAndSend`
+3. 新打开的终端需要等待就绪（`CodeNotesSender.waitForSessionReadyAndSend`）
    - 后台线程轮询 `tab.view.sessionState.value is TerminalViewSessionState.Running`（最长 20s）
    - 再等 `NEW_SESSION_TUI_SETTLE_MS = 1500ms` 让 TUI 初始化
-   - 回到 EDT 调用 `sendNotesTo(tab, notes)`
+   - 回到 EDT 发送；发送前/打开 tab 后会切到该 tab 并聚焦终端
+4. 弹窗里的 `Send to TUI` 与批量 `Send` 共用 `CodeNotesSender`，直接发送失败时 note 会留在 Code Notes 里
 4. 渲染并输入终端：
 
 ```kotlin

@@ -1,6 +1,10 @@
 package com.shenyuanlaolarou.opencodewebui.toolWindow
 
 import com.intellij.icons.AllIcons
+import com.intellij.openapi.actionSystem.ActionManager
+import com.intellij.openapi.actionSystem.AnAction
+import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.actionSystem.DefaultActionGroup
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.application.ApplicationManager
@@ -22,6 +26,8 @@ import com.shenyuanlaolarou.opencodewebui.terminal.OpenCodeSessionsStore
 import com.shenyuanlaolarou.opencodewebui.terminal.OpenCodeTerminals
 import com.shenyuanlaolarou.opencodewebui.terminal.TerminalLauncher
 import java.awt.BorderLayout
+import java.awt.Toolkit
+import java.awt.datatransfer.StringSelection
 import java.awt.Color
 import java.awt.Component
 import java.awt.Cursor
@@ -86,6 +92,10 @@ internal class SessionsPanel(
     }
 
     private val list = object : JBList<OpenCodeSession>(model) {
+        /** Cmd/Ctrl+C 复制选中会话时复制与右键菜单一致的会话信息。 */
+        override fun itemToText(index: Int, element: OpenCodeSession?): String? =
+            element?.let { sessionInfo(it) }
+
         override fun getToolTipText(event: MouseEvent): String? {
             val index = locationToIndex(event.point)
             if (index < 0) return null
@@ -150,8 +160,6 @@ internal class SessionsPanel(
         val notesSection = CodeNotesSection(
             project = project,
             toolWindow = toolWindow,
-            openSession = { session -> openTerminal(session) },
-            openNewSession = { openTerminal(null) },
             onVisibilityChanged = { visible ->
                 if (!visible) {
                     val current = splitter.proportion
@@ -189,6 +197,14 @@ internal class SessionsPanel(
                 } else {
                     openTerminal(session)
                 }
+            }
+
+            override fun mousePressed(e: MouseEvent) {
+                maybeShowSessionContextMenu(e)
+            }
+
+            override fun mouseReleased(e: MouseEvent) {
+                maybeShowSessionContextMenu(e)
             }
 
             override fun mouseExited(e: MouseEvent) {
@@ -323,6 +339,33 @@ internal class SessionsPanel(
         list.emptyText.text = if (query.isNotEmpty()) "No matching sessions" else "No sessions in this project yet"
         list.revalidate()
         list.repaint()
+    }
+
+    /** 右键 session 行：复制 session 信息（id + title）。 */
+    private fun maybeShowSessionContextMenu(e: MouseEvent) {
+        if (!e.isPopupTrigger) return
+        val index = list.locationToIndex(e.point)
+            .takeIf { list.getCellBounds(it, it)?.contains(e.point) == true }
+            ?: return
+        val session = model.getElementAt(index) ?: return
+        list.selectedIndex = index
+        e.consume()
+
+        val group = DefaultActionGroup()
+        group.add(object : AnAction("Copy Session Info") {
+            override fun actionPerformed(e: AnActionEvent) {
+                copyToClipboard(sessionInfo(session))
+            }
+        })
+        val popupMenu = ActionManager.getInstance().createActionPopupMenu("OpenCodeSessions", group)
+        popupMenu.component.show(list, e.x, e.y)
+    }
+
+    private fun sessionInfo(session: OpenCodeSession): String =
+        "id: ${session.id}\ntitle: ${session.title}"
+
+    private fun copyToClipboard(text: String) {
+        Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null)
     }
 
     private fun deleteSession(session: OpenCodeSession) {

@@ -75,5 +75,8 @@ internal object CodeNoteCreator {
         )
         CodeNotesService.getInstance(project).add(note)
         CodeNotesEditorHighlighting.getInstance(project)
+        if (dialog.submitMode() == AddCodeNoteDialog.SubmitMode.SendNow) {
+            CodeNotesSender.send(project, listOf(note), targetSession)
+        }
     }
 }
