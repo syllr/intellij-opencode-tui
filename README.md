@@ -38,6 +38,12 @@
   - 列表数据来自 `opencode session list -n 100000 --format json`（CLI 默认只返回 100 条，传大 `-n` 取全部；CLI 自己处理服务发现/后台服务）
   - 启动时通过 `OPENCODE_CLI_CONFIG_CONTENT='{"tabs":{"mode":"off"}}'` 关掉 TUI 自带的二级会话 tab 条（外层工具窗已经有 tab）
   - 不传 `--continue`：opencode 2.5.1 的 `--continue` 有上游 bug，会用占位 sessionID `dummy` 触发 schema 报错
+- **Code Notes**：
+  - 编辑器 Gutter 悬停图标或右键 `Add Note for Agent` 给选中行/选区加批注；点击已有批注图标查看/删除
+  - Project 目录树右键 `Add Note for Agent (This File / This Folder / Selected Items)` 给选中的文件/目录（支持多选和混合选择）加路径级批注，目录路径以 `/` 结尾，发送时不带文件内容
+  - Sessions 页底部按目标 session 分组发送到 OpenCode TUI 终端
+- **`Ctrl+\` 上下文动作**：编辑器有选区 → `Copy as Prompt`；Project 目录树选中路径 → 添加路径级 Code Note
+- 编辑器右键 `Copy / Paste Special` 子菜单：`Copy as Prompt`、`Copy Diagnostics as Prompt`（迁移自 idea-mcp-enhance）
 
 ## 为什么是终端而不是内嵌 Web UI
 
@@ -62,7 +68,9 @@
 
 Opens the OpenCode TUI in the JetBrains IDE: a dedicated OpenCode tool window lists the project's sessions
 (with search) and opens the chosen session in an `opencode` terminal tab, with a Cmd+2 toggle and an
-`OpenCode TUI Onboard` action for the shortcut onboarding prompt.
+`OpenCode TUI Onboard` action for the shortcut onboarding prompt. Code Notes let you attach line/selection
+or file/folder path notes and send them to a session, and `Ctrl+\` copies a selected snippet as a prompt
+or creates a path note in the Project view.
 
 Requires IntelliJ Platform 2026.3+ and OpenCode 2.x installed locally. The plugin resolves the `opencode`
 executable via the login shell PATH and common install directories, and never starts a private (`--standalone`) server.

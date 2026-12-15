@@ -3,16 +3,38 @@ package com.shenyuanlaolarou.opencodewebui.review
 /**
  * 代码批注的纯文本处理：行号计算与渲染成发送给 agent 的提示文本。
  *
- * 发送格式参考 OpenCode 的 location/content 风格，comment 放在最上面，location/content 保持相邻：
+ * 每条批注用 `# User Request N` 作为一级标题，用户写的正文直接跟在标题下面；内部各段使用二级标题：
  * ```
- * comment: <批注正文>
- * location:.env:15
- * content:
+ * # User Request 1
+ *
+ * why this?
+ *
+ * ## File
+ *
+ * src/Foo.kt
+ *
+ * ## Lines
+ *
+ * 10-20
+ *
+ * ## Quoted code
+ *
  * ```
  * <引用的代码>
  * ```
  * ```
- * 代码块不加语言标识（location 里已经有文件路径）。
+ *
+ * 路径级批注只列路径，不带引用代码：
+ * ```
+ * # User Request 1
+ *
+ * nihao
+ *
+ * ## Paths
+ *
+ * - `src/main/kotlin/`
+ * - `README.md`
+ * ```
  */
 internal object CodeNoteText {
 
@@ -41,22 +63,49 @@ internal object CodeNoteText {
     /** 渲染待发送给 agent 的文本。 */
     fun render(notes: List<CodeNote>): String {
         if (notes.isEmpty()) return ""
-        return notes.joinToString("\n\n") { note -> renderNote(note) } + "\n"
+        var noteNumber = 0
+        return notes.joinToString("\n\n") { note -> renderNote(note, ++noteNumber) } + "\n"
     }
 
-    internal fun renderNote(note: CodeNote): String {
+    internal fun renderNote(note: CodeNote, noteNumber: Int = 1): String {
         val out = StringBuilder()
-        val lineSpec = if (note.startLine == note.endLine) {
-            "${note.startLine}"
-        } else {
-            "${note.startLine}-${note.endLine}"
+        out.append("# User Request ").append(noteNumber).append("\n\n")
+        out.append(note.text.trim())
+        when (val scope = note.scope) {
+            is CodeNoteScope.Lines -> {
+                out.append("\n\n## File\n\n").append(scope.filePath).append("\n")
+                val lineSpec = if (scope.startLine == scope.endLine) {
+                    "${scope.startLine}"
+                } else {
+                    "${scope.startLine}-${scope.endLine}"
+                }
+                out.append("\n## Lines\n\n").append(lineSpec).append("\n")
+                out.append("\n## Quoted code\n\n")
+                // 去掉选区共同的缩进，避免首行被 trim 掉缩进而后续行保留，导致代码块看起来错位
+                appendFencedCode(out, scope.quotedCode.trimIndent())
+            }
+            is CodeNoteScope.Paths -> {
+                // 路径级批注只发送路径，不带引用代码；目录路径已统一以 `/` 结尾
+                out.append("\n\n## Paths\n\n")
+                scope.paths.forEach { path ->
+                    out.append("- `").append(path).append("`\n")
+                }
+            }
         }
-        out.append("comment: ").append(note.text.trim().replace("\n", "\n         ")).append('\n')
-        out.append("location:").append(note.filePath).append(':').append(lineSpec).append('\n')
-        out.append("content:\n")
-        // 去掉选区共同的缩进，避免首行被 trim 掉缩进而后续行保留，导致代码块看起来错位
-        appendFencedCode(out, note.quotedCode.trimIndent())
         return out.toString().trimEnd()
+    }
+
+    /** Code Notes 面板/卡片里显示的位置摘要。 */
+    fun locationLabel(note: CodeNote): String = when (val scope = note.scope) {
+        is CodeNoteScope.Lines -> {
+            val lines = if (scope.startLine == scope.endLine) {
+                "line ${scope.startLine}"
+            } else {
+                "lines ${scope.startLine}-${scope.endLine}"
+            }
+            "${scope.filePath}: $lines"
+        }
+        is CodeNoteScope.Paths -> scope.paths.joinToString(", ")
     }
 
     /** 用足够长的反引号围栏包住引用代码，避免代码里自带 ``` 时提前结束代码块。 */

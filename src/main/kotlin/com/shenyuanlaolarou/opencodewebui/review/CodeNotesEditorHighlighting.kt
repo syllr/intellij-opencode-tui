@@ -90,16 +90,19 @@ internal class CodeNotesEditorHighlighting(private val project: Project) {
         }
         val file = FileDocumentManager.getInstance().getFile(editor.document) ?: return
         val filePath = CodeNotesPaths.projectRelativePath(project, file)
-        val notes = CodeNotesService.getInstance(project).all().filter { it.filePath == filePath }
+        val notes = CodeNotesService.getInstance(project).all().mapNotNull { note ->
+            val scope = note.scope as? CodeNoteScope.Lines ?: return@mapNotNull null
+            if (scope.filePath == filePath) note to scope else null
+        }
         if (notes.isEmpty()) return
 
         val document = editor.document
         if (document.lineCount == 0) return
 
         val created = mutableListOf<RangeHighlighter>()
-        notes.forEach { note ->
-            val startLine = (note.startLine - 1).coerceIn(0, document.lineCount - 1)
-            val endLine = (note.endLine - 1).coerceIn(startLine, document.lineCount - 1)
+        notes.forEach { (note, scope) ->
+            val startLine = (scope.startLine - 1).coerceIn(0, document.lineCount - 1)
+            val endLine = (scope.endLine - 1).coerceIn(startLine, document.lineCount - 1)
             val startOffset = document.getLineStartOffset(startLine)
             val endOffset = document.getLineEndOffset(endLine)
             val attributes = TextAttributes().apply { backgroundColor = HIGHLIGHT_BACKGROUND }
@@ -181,7 +184,8 @@ internal class CodeNotesEditorHighlighting(private val project: Project) {
         val filePath = CodeNotesPaths.projectRelativePath(project, file)
         val lineNumber = line + 1
         return CodeNotesService.getInstance(project).all().any { note ->
-            note.filePath == filePath && lineNumber in note.startLine..note.endLine
+            val scope = note.scope as? CodeNoteScope.Lines ?: return@any false
+            scope.filePath == filePath && lineNumber in scope.startLine..scope.endLine
         }
     }
 
@@ -317,12 +321,13 @@ internal class CodeNotesEditorHighlighting(private val project: Project) {
             font = font.deriveFont(Font.BOLD)
         }
 
-        val lineSpec = if (note.startLine == note.endLine) {
-            "line ${note.startLine}"
+        val scope = note.scope as? CodeNoteScope.Lines ?: return
+        val lineSpec = if (scope.startLine == scope.endLine) {
+            "line ${scope.startLine}"
         } else {
-            "lines ${note.startLine}-${note.endLine}"
+            "lines ${scope.startLine}-${scope.endLine}"
         }
-        val locationLabel = JBLabel("${note.filePath}: $lineSpec").apply {
+        val locationLabel = JBLabel("${scope.filePath}: $lineSpec").apply {
             foreground = muted
             font = font.deriveFont(Font.PLAIN, font.size2D - 1f)
             alignmentX = Component.LEFT_ALIGNMENT
@@ -343,7 +348,7 @@ internal class CodeNotesEditorHighlighting(private val project: Project) {
             add(locationLabel)
             add(Box.createVerticalStrut(JBUI.scale(2)))
             add(targetLabel)
-            val quoted = note.quotedCode.trimIndent()
+            val quoted = scope.quotedCode.trimIndent()
             if (quoted.isNotBlank()) {
                 add(Box.createVerticalStrut(JBUI.scale(8)))
                 add(buildQuoteComponent(quoted, contentWidth, muted))

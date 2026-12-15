@@ -41,8 +41,8 @@ import javax.swing.text.DefaultEditorKit
  */
 internal class AddCodeNoteDialog(
     private val project: Project,
-    private val filePath: String,
-    private val lineLabel: String,
+    private val locationLabel: String,
+    private val locationTooltip: String,
     private val sessions: List<OpenCodeSession>,
 ) : DialogWrapper(project, true) {
 
@@ -73,7 +73,8 @@ internal class AddCodeNoteDialog(
     }
 
     override fun createCenterPanel(): JComponent {
-        val header = JBLabel("Add a note for the OpenCode agent — $filePath: $lineLabel").apply {
+        val header = JBLabel("Add a note for the OpenCode agent — $locationLabel").apply {
+            toolTipText = locationTooltip
             border = JBUI.Borders.emptyBottom(8)
         }
         val scroll = JBScrollPane(noteArea).apply {

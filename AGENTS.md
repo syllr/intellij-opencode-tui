@@ -12,7 +12,7 @@ IntelliJ Platform 插件（Kotlin）：在 IDE 的 **OpenCode 工具窗口** / T
 - 依赖 bundled Terminal 插件 `org.jetbrains.plugins.terminal`（Reworked Terminal API），
   必须同时在 `gradle.properties` 的 `platformBundledPlugins` 与 `plugin.xml` 的 `<depends>` 声明
 - 运行依赖只有 Gson 2.10.1（解析 `opencode session list --format json`）；无 HTTP 代码；测试依赖 JUnit 4 + opentest4j（纯 JUnit，不起 IDE 沙箱）
-- 版本号在 `gradle.properties` 的 `pluginVersion`（当前 `2.0.8`）
+- 版本号在 `gradle.properties` 的 `pluginVersion`（当前 `2.0.9`）
 
 ## STRUCTURE
 
@@ -22,11 +22,13 @@ IntelliJ Platform 插件（Kotlin）：在 IDE 的 **OpenCode 工具窗口** / T
 | --- | --- | --- |
 | `terminal/` | `TerminalLauncher` / `OpenCodeSessions` | 解析可执行文件、查会话列表、拼命令、建终端 tab |
 | `toolWindow/` | `OpenCodeToolWindowFactory` / `SessionsPanel` | 右侧 OpenCode 工具窗：首页是全部会话列表（带搜索），点击开 TUI 终端 tab |
-| `actions/` | `ToggleOpenCodeToolWindowAction` / `OpenCodeTuiOnboardingAction` | Cmd+2 开关工具窗；Tools 菜单唤出 onboarding 提示 |
+| `actions/` | `ToggleOpenCodeToolWindowAction` / `OpenCodeTuiOnboardingAction` / `OpenCodeContextAction` | Cmd+2 开关工具窗；onboarding 提示；`Ctrl+\` 按上下文分发 Copy as Prompt / 目录树文件级 Code Note |
+| `review/` | `CodeNote` / `CodeNoteText` / `CodeNoteCreator` / `CodeNotesSection` / `CodeNotesEditorHighlighting` 等 | Code Notes：行/选区批注、Project 目录树路径批注、Add Note 弹窗、Code Notes 面板与发送 |
+| `prompt/` | `PromptFormat` / `CopyDiagnosticsAction` / `EditorPromptContext` | 从 idea-mcp-enhance 迁入的 Copy as Prompt 格式与诊断 prompt 采集（编辑器右键 `Copy / Paste Special` 子菜单） |
 | `shortcuts/` | `OpenCodeShortcutTakeover` / `OpenCodeShortcutSettings` / `OpenCodeShortcutStartupActivity` | 照 Air 的做法接管 Cmd+2：改 active keymap + Got It/Revert 通知 |
 | 资源 | `META-INF/plugin.xml` / `icons/ocw.svg` | 注册工具窗 / action / postStartupActivity；工具窗图标 |
 
-测试在 `src/test/kotlin/.../`：只测终端命令拼接、会话 JSON 解析/过滤（纯函数）。真机验证 `./gradlew runIde`。
+测试在 `src/test/kotlin/.../`：终端命令、会话解析、Code Notes 文本渲染、prompt 格式（纯函数）等；真机验证 `./gradlew runIde`。
 
 ## HARD RULES
 

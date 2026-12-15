@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+## [2.0.9] - 2026-12-15
+
+### Added
+
+- **路径级 Code Note**：Project 目录树右键 `Add Note for Agent (...)`，支持单个/多个文件与目录（可混合）；一条 note 保存路径集合，发送时按 `# User Request N` 分组（正文直接在该标题下）、`## Paths` 列出路径（目录以 `/` 结尾），不带文件内容（由 agent 自己读取）
+- **上下文快捷键 `Ctrl+\`**（`OpenCode.ContextPrompt`）：光标在编辑器且有非空选区时执行 `Copy as Prompt`；焦点在 Project 目录树且选中路径时创建路径级 Code Note（Mac 上用 `replace-all` 去掉默认键在 Mac 上自动映射出的 `Cmd+\`，确保只保留 `Ctrl+\`）
+- **迁移 `Copy as Prompt` / `Copy Diagnostics as Prompt`**（原 `idea-mcp-enhance` 插件）：输出格式与原实现一致（选区 prompt 带语言标识围栏与结尾 `TRAILING_BLANK`；诊断列表稳定排序）；两个动作都放入编辑器右键 `Copy / Paste Special` 子菜单，`Copy Diagnostics as Prompt` 不占快捷键
+- Code Notes 面板/卡片支持路径级批注：显示路径列表、tooltip 列出全部路径、双击打开第一个文件或在 Project 视图定位第一个目录；路径级批注不显示 Gutter 高亮
+- **Code Notes 发送格式改为 `# User Request N` + 二级标题**（正文直接跟在 `# User Request N` 下，上下文使用 `## File` / `## Lines` / `## Quoted code` / `## Paths`），不再使用 `comment:` / `location:` 字段和 `## Code notes` 外层标题，避免 agent 把批注当成代码评审评论
+
 ## [2.0.8] - 2026-12-15
 
 ### Changed

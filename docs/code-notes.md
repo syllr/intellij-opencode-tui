@@ -1,28 +1,34 @@
 # Code Notes / 编辑器批注功能开发记录
 
 本文档记录 Code Notes 功能的实现方式，以及**以后如何新增/删除入口**（特别是编辑器浮动工具栏图标和 Gutter 图标）。
-当前（2026-12）状态：**选中代码后的浮动工具栏图标已去掉**，保留 Gutter 悬停入口和编辑器右键菜单。
+当前（2026-12）状态：**选中代码后的浮动工具栏图标已去掉**，保留 Gutter 悬停入口和编辑器右键菜单；
+另外支持 Project 目录树多选文件/目录的**路径级 Code Note**，以及从 `idea-mcp-enhance` 迁入的
+`Copy as Prompt` / `Copy Diagnostics as Prompt`（编辑器右键 `Copy / Paste Special` 子菜单）。
 
 ## 涉及文件
 
 | 文件 | 职责 |
 | --- | --- |
-| `review/CodeNote.kt` | 批注数据模型：文件路径、起止行、引用代码、评论正文、目标 session id/标题快照 |
+| `review/CodeNote.kt` | 批注数据模型：`CodeNoteScope.Lines`（文件路径/起止行/引用代码）与 `CodeNoteScope.Paths`（路径列表），评论正文、目标 session id/标题快照 |
 | `review/CodeNotesService.kt` | 项目级内存存储（待发送批注列表 + 监听器），重启 IDE 会清空 |
-| `review/CodeNoteText.kt` | 行号计算 + 发送给 agent 的文本格式（纯函数） |
-| `review/CodeNoteCreator.kt` | 打开 Add Note 弹窗并创建批注（右键动作和 Gutter 悬停共用） |
+| `review/CodeNoteText.kt` | 行号计算 + 发送给 agent 的文本格式 + 面板位置摘要（纯函数） |
+| `review/CodeNoteCreator.kt` | 打开 Add Note 弹窗并创建批注（右键动作、Gutter 悬停、目录树路径批注共用） |
 | `review/AddCodeNoteAction.kt` | 编辑器右键菜单动作（`EditorPopupMenu`） |
 | `review/AddCodeNoteDialog.kt` | Add Note 弹窗：多行输入、`Add to ...` split button、目标 session 菜单、快捷键 |
 | `review/CodeNotePreferences.kt` | 用 `PropertiesComponent` 按项目持久化“上次选中的目标” |
-| `review/CodeNotesPaths.kt` | 项目内相对路径 / 绝对路径换算 |
+| `review/CodeNotesPaths.kt` | 项目内相对路径 / 绝对路径换算；目录路径统一补齐末尾 `/` |
 | `review/CodeNotesEditorHighlighting.kt` | **编辑器视觉与 Gutter 交互**：待发送批注高亮、批注图标、Gutter 悬停加 note 图标 |
 | `review/CodeNotesEditorListener.kt` | `EditorFactoryListener`，新打开/关闭编辑器时接入高亮与鼠标追踪 |
 | `review/CodeNotesSection.kt` | OpenCode 工具窗 Sessions 页底部的 Code Notes 区域（分组、发送、UI 渲染） |
 | `review/UiText.kt` | 按 `FontMetrics` 宽度省略文本 |
+| `actions/OpenCodeContextAction.kt` | 上下文分发 action（`Ctrl+\`）：编辑器选区 Copy as Prompt / Project 目录树添加路径级 Code Note |
+| `prompt/format/PromptFormat.kt` | 迁入的纯函数：选区 prompt 与诊断 prompt 输出契约（保留 `TRAILING_BLANK`） |
+| `prompt/actions/EditorPromptContext.kt` | 迁入的平台接线：选区复制、相对路径、诊断采集 |
+| `prompt/actions/CopyDiagnosticsAction.kt` | `Copy Diagnostics as Prompt` action（编辑器 `Copy / Paste Special` 子菜单） |
 | `terminal/OpenCodeSessionsStore.kt` | 项目级会话列表数据源，Sessions 列表刷新后同步给弹窗/Code Notes |
 | `terminal/OpenCodeTerminals.kt` | 记录自定义 OpenCode 工具窗里的终端 tab 与 sessionId（`TabsManager.tabs` 看不到这些 tab） |
 | `toolWindow/SessionsPanel.kt` | Sessions 列表、3 秒定时刷新、标题同步、与 Code Notes 的可拖动 `JBSplitter` |
-| `resources/META-INF/plugin.xml` | 动作注册、浮动工具栏/右键菜单挂载、`editorFactoryListener` |
+| `resources/META-INF/plugin.xml` | 动作注册、右键菜单/子菜单挂载、快捷键 `Ctrl+\`、`editorFactoryListener` |
 
 ---
 
@@ -197,12 +203,17 @@ highlighter.gutterIconRenderer = HoverAddGutterRenderer(editor, line)
 
 1. **Gutter 悬停图标**：见 2.2
 2. **编辑器右键菜单**：`OpenCode.AddCodeNote` → `AddCodeNoteAction`（挂 `EditorPopupMenu`）
+3. **Project 目录树右键菜单**：`OpenCode.ContextPrompt` 按上下文显示 `Add Note for Agent (This File / This Folder / Selected Items)`，支持单个/多个文件与目录混合选择
+4. **快捷键 `Ctrl+\`**：焦点在编辑器且有选区 → Copy as Prompt；焦点在 Project 目录树且选中路径 → 创建路径级 Code Note
 
-两者最终都走 `CodeNoteCreator.createNote(project, filePath, startLine, endLine, quotedCode)`：
+行/选区批注走 `CodeNoteCreator.createNote(project, filePath, startLine, endLine, quotedCode)`，
+路径级批注走 `CodeNoteCreator.createPathNote(project, paths)`：
 
 - 从 `OpenCodeSessionsStore.getInstance(project).sessions()` 取会话列表（与 Sessions 面板同一份数据）
-- 打开 `AddCodeNoteDialog(project, filePath, lineLabel, sessions)`
-- 用户选择目标并提交后构造 `CodeNote`，`startLine`/`endLine` 为 1-based，`quotedCode` 保存原始选中文本
+- 打开 `AddCodeNoteDialog(project, locationLabel, locationTooltip, sessions)`
+- 用户选择目标并提交后构造 `CodeNote`：
+  - 行/选区：`CodeNoteScope.Lines(filePath, startLine, endLine, quotedCode)`，`startLine`/`endLine` 为 1-based
+  - 路径级：`CodeNoteScope.Paths(paths)`，目录路径以 `/` 结尾（由 `CodeNotesPaths.projectRelativePath` 保证）
 - 写入 `CodeNotesService.getInstance(project).add(note)` 并确保 `CodeNotesEditorHighlighting` 已创建
 
 ### 弹窗交互（`AddCodeNoteDialog`）
@@ -258,9 +269,10 @@ highlighter.gutterIconRenderer = HoverAddGutterRenderer(editor, line)
 - 组头固定宽度操作列 `ACTION_COLUMN_WIDTH = 56`：
   - 可发送：显示 `Send`，点击发送该组全部 notes
   - 会话已删除：不可发送，显示 `session removed`
-- 每条 note 行：评论（加粗主色，最多 3 行）→ 位置行（弱化，1 行）→ 引用代码（弱化，最多 4 行）；
+- 每条 note 行：评论（加粗主色，最多 3 行）→ 位置行（弱化，1 行；路径级 note 显示路径列表）→ 引用代码（仅行/选区 note，弱化，最多 4 行）；
   行内超宽文本全部用 `UiText.ellipsize` 截断，不撑宽面板
-- 双击 note 行打开对应文件行；每行右侧固定操作列里的删除图标删除单条
+- 双击 note 行：行/选区 note 打开对应文件行；路径级 note 打开第一个文件，或在 Project 视图定位第一个目录；每行右侧固定操作列里的删除图标删除单条
+- 路径级 note 不显示 Gutter 高亮/图标；其 tooltip 列出全部路径
 - 列表 `fixedCellWidth` 跟随 viewport 宽度，禁止横向滚动
 
 ### 发送过程
@@ -290,22 +302,65 @@ val sent = tab.view.createSendTextBuilder()
 
 ### 发送文本格式（`CodeNoteText.render`）
 
-每条 note：
+每条批注用 `# User Request N` 作为一级标题，用户写的正文直接跟在标题下面；内部各段使用二级标题
+（`## File` / `## Lines` / `## Quoted code` / `## Paths`）。不使用 `comment:` / `location:` 字段，
+避免 agent 把批注误认成代码评审评论。
+
+行/选区 note：
 
 ```text
-comment: <批注正文（多行缩进对齐）>
-location:<相对路径>:<起始行>[-<结束行>]
-content:
+# User Request 1
+
+why this?
+
+## File
+
+src/Foo.kt
+
+## Lines
+
+10-20
+
+## Quoted code
+
 ```
-<对选中代码 trimIndent 后的内容；不加语言标识>
+<选中代码 trimIndent 后的内容；不加语言标识>
 ```
 ```
 
-- 多条 note 之间空行分隔
+路径级 note 只列路径，不带引用代码；目录路径以 `/` 结尾：
+
+```text
+# User Request 1
+
+这些文件和目录整体检查一下
+
+## Paths
+
+- `src/main/kotlin/`
+- `README.md`
+- `config/`
+```
+
+- 多条 note 之间空行分隔，`# User Request N` 从 1 递增，每条 note 的上下文都归在自己的 `# User Request N` 下面
 - `quotedCode` 保存原始选区（含缩进），渲染时 `trimIndent()` 统一去除公共缩进
 - 围栏反引号数量会自动大于代码内最长反引号连续长度（`appendFencedCode`）
-- 格式演进历史：早期是 Air 的 `## Code notes` Markdown 分组 → 改成 OpenCode `location/content` 风格，
-  comment 放最上面，代码块不加语言标识
+- 格式演进历史：早期是 Air 的 `## Code notes` Markdown 分组 → OpenCode `location/content` 风格 →
+  因 `comment:` 被 agent 误当成评审评论改成 Air 的 Markdown `Code notes` → 去掉 `Code notes` 外层标题，
+  改为每条 note 一个 `# User Request N`，正文直接放在标题下，内部用二级标题
+
+---
+
+## 四之二、Copy as Prompt / Copy Diagnostics as Prompt（迁入自 idea-mcp-enhance）
+
+- 快捷键 `Ctrl+\` 由 `OpenCodeContextAction` 按焦点分发：
+  - 编辑器有非空选区 → `copySelectionAsPrompt`，输出 `location:<相对路径>:<行号>\ncontent:\n` + 带语言标识围栏 + `\n  `（`TRAILING_BLANK`），复制后清空选区
+  - Project 目录树有选中文件/目录 → `CodeNoteCreator.createPathNote`
+  - 编辑器无选区时 Copy as Prompt 禁用；目录树里不会显示 Copy as Prompt
+- 两个 prompt 动作只挂在编辑器右键 `Copy / Paste Special` 子菜单（**不占顶层菜单**）：
+  - `Copy as Prompt`（同一上下文分发 action）
+  - `Copy Diagnostics as Prompt`（`CopyDiagnosticsAction`，当前文件 ERROR/WARNING 列表，无快捷键）
+- 输出格式契约在 `prompt/format/PromptFormat.kt` + `PromptFormatTest`，迁移时保持与 enhance 原实现逐字节一致。
 
 ---
 

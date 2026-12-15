@@ -30,6 +30,30 @@
             <add-to-group group-id="EditorPopupMenu" anchor="last"/>
         </action>
 
+        <!--
+            上下文分发动作（Ctrl+\）：
+            - 编辑器有选区 → Copy as Prompt（只放在 Copy / Paste Special 子菜单）
+            - Project 目录树选中文件/目录 → 添加文件级 Code Note
+        -->
+        <action id="OpenCode.ContextPrompt"
+                class="com.shenyuanlaolarou.opencodewebui.actions.OpenCodeContextAction"
+                text="Copy as Prompt"
+                description="Copy selected code as a prompt, or add a code note for selected files/folders in the Project view">
+            <keyboard-shortcut keymap="$default" first-keystroke="control BACK_SLASH"/>
+            <keyboard-shortcut keymap="Mac OS X" first-keystroke="control BACK_SLASH" replace-all="true"/>
+            <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="control BACK_SLASH" replace-all="true"/>
+            <add-to-group group-id="Copy.Paste.Special" anchor="last"/>
+            <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
+        </action>
+
+        <!-- 当前文件的诊断 → prompt（只放在 Copy / Paste Special 子菜单，不占快捷键） -->
+        <action id="OpenCode.CopyDiagnosticsAsPrompt"
+                class="com.shenyuanlaolarou.opencodewebui.prompt.actions.CopyDiagnosticsAction"
+                text="Copy Diagnostics as Prompt"
+                description="Copy errors and warnings of the current file as a prompt">
+            <add-to-group group-id="Copy.Paste.Special" anchor="last"/>
+        </action>
+
         <!-- 手动唤出 OpenCode TUI onboarding 提示（Cmd+2 接管：Got It / Revert） -->
         <action id="com.shenyuanlaolarou.opencodewebui.Onboarding"
                 class="com.shenyuanlaolarou.opencodewebui.actions.OpenCodeTuiOnboardingAction"

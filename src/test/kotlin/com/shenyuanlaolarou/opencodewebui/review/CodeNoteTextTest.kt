@@ -36,24 +36,24 @@ class CodeNoteTextTest {
 
         assertTrue(
             rendered.contains(
-                "comment: why this?\nlocation:src/a.kt:10\ncontent:\n```\nval x = 1\n```",
+                "# User Request 1\n\nwhy this?\n\n## File\n\nsrc/a.kt\n\n## Lines\n\n10\n\n## Quoted code\n\n```\nval x = 1\n```",
             ),
         )
         assertTrue(
             rendered.contains(
-                "comment: rename this\nlocation:src/b.kt:2-4\ncontent:\n```\nfoo()\nbar()\n```",
+                "# User Request 2\n\nrename this\n\n## File\n\nsrc/b.kt\n\n## Lines\n\n2-4\n\n## Quoted code\n\n```\nfoo()\nbar()\n```",
             ),
         )
-        assertTrue(rendered.indexOf("location:src/a.kt:10") < rendered.indexOf("location:src/b.kt:2-4"))
+        assertTrue(rendered.indexOf("src/a.kt") < rendered.indexOf("src/b.kt"))
     }
 
     @Test
-    fun `render indents multiline comments continuation lines`() {
+    fun `render keeps multiline note text under the note heading`() {
         val notes = listOf(note("a.txt", 1, 1, "code", "line1\nline2"))
 
         val rendered = CodeNoteText.render(notes)
 
-        assertTrue(rendered.contains("comment: line1\n         line2"))
+        assertTrue(rendered.contains("# User Request 1\n\nline1\nline2\n\n## File"))
     }
 
     @Test
@@ -72,7 +72,7 @@ class CodeNoteTextTest {
 
         assertTrue(
             rendered.contains(
-                "content:\n```\n<activation />\n</task>\n<projects_view>\n  <tree_state>\n```",
+                "## Quoted code\n\n```\n<activation />\n</task>\n<projects_view>\n  <tree_state>\n```",
             ),
         )
     }
@@ -86,6 +86,52 @@ class CodeNoteTextTest {
         assertTrue(rendered.contains("````\n```kotlin\nval x = 1\n```\n````"))
     }
 
+    @Test
+    fun `render path note with multiple locations and no content`() {
+        val note = CodeNote(
+            id = "paths-1",
+            scope = CodeNoteScope.Paths(listOf("src/main/kotlin/", "README.md", "config/")),
+            text = "check these",
+        )
+
+        val rendered = CodeNoteText.render(listOf(note))
+
+        assertEquals(
+            "# User Request 1\n\n" +
+                "check these\n\n" +
+                "## Paths\n\n" +
+                "- `src/main/kotlin/`\n" +
+                "- `README.md`\n" +
+                "- `config/`\n",
+            rendered,
+        )
+    }
+
+    @Test
+    fun `location label distinguishes line and path notes`() {
+        val lineNote = note("src/a.kt", 2, 4, "foo", "check")
+        val pathNote = CodeNote(
+            id = "paths-1",
+            scope = CodeNoteScope.Paths(listOf("src/main/kotlin/", "README.md")),
+            text = "check",
+        )
+
+        assertEquals("src/a.kt: lines 2-4", CodeNoteText.locationLabel(lineNote))
+        assertEquals("src/main/kotlin/, README.md", CodeNoteText.locationLabel(pathNote))
+    }
+
+    @Test
+    fun `normalize path keeps trailing slash for directories only`() {
+        assertEquals("src/main/kotlin/", CodeNotesPaths.normalizePath("src/main/kotlin", true))
+        assertEquals("src/main/kotlin/", CodeNotesPaths.normalizePath("src/main/kotlin/", true))
+        assertEquals("./", CodeNotesPaths.normalizePath("", true))
+        assertEquals("src/main/kotlin/Main.kt", CodeNotesPaths.normalizePath("src/main/kotlin/Main.kt", false))
+    }
+
     private fun note(file: String, start: Int, end: Int, quote: String, text: String) =
-        CodeNote("id-$file-$start", file, start, end, quote, text)
+        CodeNote(
+            id = "id-$file-$start",
+            scope = CodeNoteScope.Lines(file, start, end, quote),
+            text = text,
+        )
 }

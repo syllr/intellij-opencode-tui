@@ -1,6 +1,7 @@
 package com.shenyuanlaolarou.opencodewebui.review
 
 import com.intellij.icons.AllIcons
+import com.intellij.ide.projectView.ProjectView
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.application.ApplicationManager
@@ -97,15 +98,23 @@ internal class CodeNotesSection(
                         "Delete code note"
                     } else {
                         val note = row.note
-                        val lines = if (note.startLine == note.endLine) {
-                            "Line ${note.startLine}"
-                        } else {
-                            "Lines ${note.startLine}-${note.endLine}"
-                        }
-                        buildString {
-                            append(note.filePath).append(" — ").append(lines).append('\n')
-                            append(note.text).append("\n\n")
-                            append("Quoted code:\n").append(note.quotedCode)
+                        when (val scope = note.scope) {
+                            is CodeNoteScope.Lines -> {
+                                val lines = if (scope.startLine == scope.endLine) {
+                                    "Line ${scope.startLine}"
+                                } else {
+                                    "Lines ${scope.startLine}-${scope.endLine}"
+                                }
+                                buildString {
+                                    append(scope.filePath).append(" — ").append(lines).append('\n')
+                                    append(note.text).append("\n\n")
+                                    append("Quoted code:\n").append(scope.quotedCode)
+                                }
+                            }
+                            is CodeNoteScope.Paths -> buildString {
+                                append(note.text).append("\n\n")
+                                append(scope.paths.joinToString("\n"))
+                            }
                         }
                     }
                 }
@@ -354,12 +363,32 @@ internal class CodeNotesSection(
     }
 
     private fun openNote(note: CodeNote) {
-        val file = CodeNotesPaths.resolveFile(project, note.filePath)
-        val virtualFile = LocalFileSystem.getInstance().refreshAndFindFileByPath(file.path) ?: run {
-            notify("File not found: ${note.filePath}", NotificationType.WARNING)
-            return
+        when (val scope = note.scope) {
+            is CodeNoteScope.Lines -> {
+                val virtualFile = refreshLocalFile(scope.filePath) ?: run {
+                    notify("File not found: ${scope.filePath}", NotificationType.WARNING)
+                    return
+                }
+                OpenFileDescriptor(project, virtualFile, (scope.startLine - 1).coerceAtLeast(0), 0).navigate(true)
+            }
+            is CodeNoteScope.Paths -> {
+                val path = scope.paths.firstOrNull() ?: return
+                val virtualFile = refreshLocalFile(path) ?: run {
+                    notify("Path not found: $path", NotificationType.WARNING)
+                    return
+                }
+                if (virtualFile.isDirectory) {
+                    ProjectView.getInstance(project).select(null, virtualFile, true)
+                } else {
+                    OpenFileDescriptor(project, virtualFile, 0, 0).navigate(true)
+                }
+            }
         }
-        OpenFileDescriptor(project, virtualFile, (note.startLine - 1).coerceAtLeast(0), 0).navigate(true)
+    }
+
+    private fun refreshLocalFile(path: String): com.intellij.openapi.vfs.VirtualFile? {
+        val file = CodeNotesPaths.resolveFile(project, path)
+        return LocalFileSystem.getInstance().refreshAndFindFileByPath(file.path)
     }
 
     private fun notify(message: String, type: NotificationType) {
@@ -531,16 +560,21 @@ internal class CodeNotesSection(
                     commentLines.lines = shownCommentLines
                     commentLines.textColor = foreground
 
-                    // 2) 位置行，弱化显示
+                    // 2) 位置行，弱化显示（路径级批注显示路径列表）
                     locationLabel.text = UiText.ellipsize(
-                        "${note.filePath}: ${lineLabel(note)}",
+                        CodeNoteText.locationLabel(note),
                         locationLabel.getFontMetrics(locationLabel.font),
                         contentWidth,
                     )
                     locationLabel.foreground = muted
 
-                    // 3) 引用代码在最下面，弱化显示
-                    val quoteRawLines = note.quotedCode.trimIndent().replace("\r\n", "\n").replace('\r', '\n').split('\n')
+                    // 3) 引用代码在最下面，弱化显示；路径级批注没有引用代码
+                    val quotedCode = (note.scope as? CodeNoteScope.Lines)?.quotedCode
+                    val quoteRawLines = quotedCode?.trimIndent()
+                        ?.replace("\r\n", "\n")
+                        ?.replace('\r', '\n')
+                        ?.split('\n')
+                        .orEmpty()
                     if (quoteRawLines.isEmpty() || quoteRawLines.all { it.isBlank() }) {
                         quoteLines.lines = emptyList()
                     } else {
@@ -577,7 +611,5 @@ internal class CodeNotesSection(
         const val NEW_SESSION_READY_TIMEOUT_MS = 20_000L
         const val NEW_SESSION_TUI_SETTLE_MS = 1_500L
 
-        fun lineLabel(note: CodeNote): String =
-            if (note.startLine == note.endLine) "line ${note.startLine}" else "lines ${note.startLine}-${note.endLine}"
     }
 }

@@ -4,7 +4,7 @@ import com.intellij.openapi.project.Project
 import com.shenyuanlaolarou.opencodewebui.terminal.OpenCodeSessionsStore
 import java.util.UUID
 
-/** 打开 Add Note 弹窗并创建一条代码批注（右键/浮动条动作与 gutter 悬停图标共用）。 */
+/** 打开 Add Note 弹窗并创建一条代码批注（编辑器选区 / gutter 悬停 / Project 目录树共用）。 */
 internal object CodeNoteCreator {
 
     fun createNote(
@@ -14,12 +14,51 @@ internal object CodeNoteCreator {
         endLine: Int,
         quotedCode: String,
     ) {
-        val sessions = OpenCodeSessionsStore.getInstance(project).sessions()
         val lineLabel = if (startLine == endLine) "line $startLine" else "lines $startLine-$endLine"
+        create(
+            project = project,
+            locationLabel = "$filePath: $lineLabel",
+            locationTooltip = "$filePath: $lineLabel",
+            scope = CodeNoteScope.Lines(filePath, startLine, endLine, quotedCode),
+        )
+    }
+
+    /** Project 目录树选中文件/目录后创建路径级批注；目录路径必须以 `/` 结尾。 */
+    fun createPathNote(project: Project, paths: List<String>) {
+        val cleaned = paths.asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .toList()
+        if (cleaned.isEmpty()) return
+
+        val summary = if (cleaned.size == 1) {
+            cleaned.first()
+        } else {
+            val preview = cleaned.take(3).joinToString(", ")
+            val suffix = if (cleaned.size > 3) ", …" else ""
+            "${cleaned.size} paths: $preview$suffix"
+        }
+        val tooltip = cleaned.joinToString("\n")
+        create(
+            project = project,
+            locationLabel = summary,
+            locationTooltip = tooltip,
+            scope = CodeNoteScope.Paths(cleaned),
+        )
+    }
+
+    private fun create(
+        project: Project,
+        locationLabel: String,
+        locationTooltip: String,
+        scope: CodeNoteScope,
+    ) {
+        val sessions = OpenCodeSessionsStore.getInstance(project).sessions()
         val dialog = AddCodeNoteDialog(
             project = project,
-            filePath = filePath,
-            lineLabel = lineLabel,
+            locationLabel = locationLabel,
+            locationTooltip = locationTooltip,
             sessions = sessions,
         )
         if (!dialog.showAndGet()) return
@@ -29,10 +68,7 @@ internal object CodeNoteCreator {
         val targetSession = (dialog.selectedChoice() as? AddCodeNoteDialog.TargetChoice.Session)?.session
         val note = CodeNote(
             id = UUID.randomUUID().toString(),
-            filePath = filePath,
-            startLine = startLine,
-            endLine = endLine,
-            quotedCode = quotedCode,
+            scope = scope,
             text = noteText,
             targetSessionId = targetSession?.id,
             targetSessionTitle = targetSession?.title,
