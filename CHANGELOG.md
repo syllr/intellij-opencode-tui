@@ -4,6 +4,25 @@
 
 ## [Unreleased]
 
+## [2.0.7] - 2026-12-15
+
+### Added
+
+- **Code Notes（编辑器代码批注 → 发送到 OpenCode TUI）**
+  - 编辑器 Gutter 悬停图标：任意文件行号/标记栏悬停显示 OpenCode 图标，点击可为该行（有选区且悬停行在选区内时用整个选区）添加批注
+  - 编辑器右键菜单 `Add Note for Agent`
+  - Add Note 弹窗：多行输入、`Add to ...` split button + 目标菜单（会话顺序与 Sessions 列表一致，末尾 `New session`）；`Enter` 确认 / `Shift+Enter` 换行 / `Esc` 取消；记住上次选中的目标（仅提交时持久化）
+  - Sessions 页底部 Code Notes 区域（与会话列表之间是可拖动 `JBSplitter`）：已有 session 的 notes 按 session 分组，组头 `Send` 批量发送；每条 `New session` note 独立发送单元；固定右侧操作列、文本省略、注释优先展示
+  - 未发送批注在编辑器里显示行高亮 + 行号旁图标；点击图标在下方弹出评论卡片（评论/位置/目标 session/引用代码/Delete），再次点击关闭
+  - 发送文本采用 `comment` / `location` / `content` 格式；通过终端 `TerminalView.createSendTextBuilder()` 以 bracketed paste 发送，发送成功后移除对应批注
+- Sessions 列表每 3 秒自动刷新（面板可见或有终端 tab 时），同步会话标题到已打开的终端 tab，并自动绑定 `New session` tab 与新会话
+- 会话列表数据通过 `OpenCodeSessionsStore` 共享给弹窗与 Code Notes；`OpenCodeTerminals` 登记自定义工具窗里的终端 tab
+- 新增 `docs/code-notes.md` 记录 Code Notes 实现与浮动工具栏/Gutter 入口增删方法
+
+### Changed
+
+- 插件图标 `ocw.svg` 更新为 16×16 的 OpenCode 风格图标，并增加深色主题 `ocw_dark.svg`
+
 ## [2.0.6] - 2026-12-15
 
 ### Added

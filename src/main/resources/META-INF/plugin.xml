@@ -18,6 +18,18 @@
             <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="meta 2" replace-all="true" />
         </action>
 
+        <!--
+            给选中代码添加批注（随后在 OpenCode 工具窗的 Code Notes 页发送给 TUI 会话）。
+            选中代码时的浮动工具栏入口已去掉，统一改用编辑器 gutter 悬停图标 / 右键菜单。
+        -->
+        <action id="OpenCode.AddCodeNote"
+                class="com.shenyuanlaolarou.opencodewebui.review.AddCodeNoteAction"
+                icon="/icons/ocw.svg"
+                text="Add Note for Agent"
+                description="Add a code note for the OpenCode agent">
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+        </action>
+
         <!-- 手动唤出 OpenCode TUI onboarding 提示（Cmd+2 接管：Got It / Revert） -->
         <action id="com.shenyuanlaolarou.opencodewebui.Onboarding"
                 class="com.shenyuanlaolarou.opencodewebui.actions.OpenCodeTuiOnboardingAction"
@@ -38,6 +50,9 @@
         <!-- 右侧工具窗口：会话列表 + opencode TUI 终端 tab（不是 Web UI） -->
         <toolWindow id="OpenCodeWeb" anchor="right" icon="/icons/ocw.svg" canCloseContents="true"
                     factoryClass="com.shenyuanlaolarou.opencodewebui.toolWindow.OpenCodeToolWindowFactory"/>
+
+        <!-- 未发送的代码批注在编辑器里显示高亮 + 行号旁图标 -->
+        <editorFactoryListener implementation="com.shenyuanlaolarou.opencodewebui.review.CodeNotesEditorListener"/>
 
         <!-- 快捷键接管状态（answered / noticeShown / reverted） -->
         <applicationService serviceImplementation="com.shenyuanlaolarou.opencodewebui.shortcuts.OpenCodeShortcutSettings"/>

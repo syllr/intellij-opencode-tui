@@ -8,6 +8,7 @@ import com.intellij.ui.content.ContentFactory
 
 /**
  * 右侧 OpenCode 工具窗口：首页是当前项目全部会话的列表（带搜索），点击后在同一个工具窗里开 TUI 终端。
+ * 编辑器里添加的代码批注显示在 Sessions 页底部的 Code Notes 区域（和 Air 一样不另开标签页）。
  *
  * 不内嵌 Web UI、不读 `service.json`、不做端口探测；会话列表和终端启动都由 `opencode` CLI 自己完成。
  */

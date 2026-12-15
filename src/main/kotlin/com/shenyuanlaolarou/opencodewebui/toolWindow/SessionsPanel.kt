@@ -7,14 +7,19 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.diagnostic.thisLogger
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.wm.ToolWindow
+import com.intellij.terminal.frontend.toolwindow.TerminalToolWindowTab
+import com.intellij.ui.JBSplitter
 import com.intellij.ui.SearchTextField
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBList
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.util.concurrency.AppExecutorUtil
 import com.intellij.util.ui.JBUI
+import com.shenyuanlaolarou.opencodewebui.review.CodeNotesSection
 import com.shenyuanlaolarou.opencodewebui.terminal.OpenCodeSession
 import com.shenyuanlaolarou.opencodewebui.terminal.OpenCodeSessions
+import com.shenyuanlaolarou.opencodewebui.terminal.OpenCodeSessionsStore
+import com.shenyuanlaolarou.opencodewebui.terminal.OpenCodeTerminals
 import com.shenyuanlaolarou.opencodewebui.terminal.TerminalLauncher
 import java.awt.BorderLayout
 import java.awt.Color
@@ -44,6 +49,7 @@ import javax.swing.KeyStroke
 import javax.swing.ListCellRenderer
 import javax.swing.ListSelectionModel
 import javax.swing.SwingConstants
+import javax.swing.Timer
 
 /**
  * OpenCode 工具窗口的首页：**当前项目的全部会话列表**。
@@ -102,6 +108,11 @@ internal class SessionsPanel(
     private val deleting = mutableSetOf<String>()
     private val deletedIds = mutableSetOf<String>()
 
+    /** 定时刷新会话列表，用于跟进新会话自动生成的标题。 */
+    private val refreshTimer = Timer(REFRESH_INTERVAL_MS) { onTimerTick() }.apply {
+        isRepeats = true
+    }
+
     init {
         val newButton = linkLabel("New session") { openTerminal(null) }
         val refreshButton = linkIcon(AllIcons.Actions.Refresh, "Refresh sessions") { refresh() }
@@ -129,9 +140,41 @@ internal class SessionsPanel(
             })
         }
         component.add(header, BorderLayout.NORTH)
-        component.add(JBScrollPane(list).apply {
+
+        // 会话列表与 Code Notes 之间用可拖动分界线；用户拖过的比例会保留
+        var lastProportion = DEFAULT_SPLITTER_PROPORTION
+        val splitter = JBSplitter(true, DEFAULT_SPLITTER_PROPORTION).apply {
+            setShowDividerIcon(false)
+            setShowDividerControls(false)
+        }
+        val notesSection = CodeNotesSection(
+            project = project,
+            toolWindow = toolWindow,
+            openSession = { session -> openTerminal(session) },
+            openNewSession = { openTerminal(null) },
+            onVisibilityChanged = { visible ->
+                if (!visible) {
+                    val current = splitter.proportion
+                    if (current in MIN_SPLITTER_PROPORTION..MAX_SPLITTER_PROPORTION) {
+                        lastProportion = current
+                    }
+                } else {
+                    ApplicationManager.getApplication().invokeLater {
+                        if (!project.isDisposed) splitter.proportion = lastProportion
+                    }
+                }
+            },
+        )
+        val listScroll = JBScrollPane(list).apply {
             border = JBUI.Borders.empty()
-        }, BorderLayout.CENTER)
+            minimumSize = Dimension(0, JBUI.scale(120))
+        }
+        val notesComponent = notesSection.component().apply {
+            minimumSize = Dimension(0, JBUI.scale(100))
+        }
+        splitter.firstComponent = listScroll
+        splitter.secondComponent = notesComponent
+        component.add(splitter, BorderLayout.CENTER)
 
         list.addMouseListener(object : MouseAdapter() {
             override fun mouseClicked(e: MouseEvent) {
@@ -179,30 +222,91 @@ internal class SessionsPanel(
         )
 
         component.addHierarchyListener { event ->
-            if ((event.changeFlags and HierarchyEvent.SHOWING_CHANGED.toLong()) != 0L && component.isShowing) {
-                refresh()
+            if ((event.changeFlags and HierarchyEvent.SHOWING_CHANGED.toLong()) != 0L) {
+                if (component.isShowing) {
+                    refresh()
+                    ensureTimerRunning()
+                } else if (openTerminalEntries().isEmpty()) {
+                    refreshTimer.stop()
+                }
             }
         }
-        if (component.isShowing) refresh()
+        if (component.isShowing) {
+            refresh()
+            ensureTimerRunning()
+        }
     }
 
     fun component(): JComponent = component
+
+    private fun ensureTimerRunning() {
+        if (!refreshTimer.isRunning) refreshTimer.start()
+    }
+
+    private fun onTimerTick() {
+        if (project.isDisposed) {
+            refreshTimer.stop()
+            return
+        }
+        if (!component.isShowing && openTerminalEntries().isEmpty()) {
+            refreshTimer.stop()
+            return
+        }
+        refresh()
+    }
 
     private fun refresh() {
         val basePath = project.basePath ?: return
         if (loading) return
         loading = true
         AppExecutorUtil.getAppExecutorService().execute {
-            val exe = TerminalLauncher.resolveExecutable()
+            val exe = executable ?: TerminalLauncher.resolveExecutable()
             val sessions = OpenCodeSessions.allSessions(basePath, exe)
             ApplicationManager.getApplication().invokeLater {
                 loading = false
                 if (project.isDisposed) return@invokeLater
                 executable = exe
                 allSessions = sessions.filterNot { it.id in deletedIds }
+                OpenCodeSessionsStore.getInstance(project).update(exe, allSessions)
+                syncTerminalTitles(allSessions)
                 applyFilter()
             }
         }
+    }
+
+    private fun openTerminalEntries() = OpenCodeTerminals.getInstance(project).all()
+        .filter { entry -> toolWindow.contentManager.contents.any { it === entry.tab.content } }
+
+    /** 会话标题变化后同步到已打开的终端 tab；并把 New session 打开的 tab 绑定到新生成的会话。 */
+    private fun syncTerminalTitles(sessions: List<OpenCodeSession>) {
+        val terminals = OpenCodeTerminals.getInstance(project)
+        val entries = openTerminalEntries()
+        val byId = sessions.associateBy { it.id }
+        val assignedIds = mutableSetOf<String>()
+
+        entries.forEach { entry ->
+            val sessionId = entry.sessionId ?: return@forEach
+            assignedIds += sessionId
+            byId[sessionId]?.let { updateTabTitle(entry.tab, it.title) }
+        }
+
+        val unbound = entries.filter { it.sessionId == null }
+        if (unbound.isEmpty()) return
+        val remaining = sessions.filter { it.id !in assignedIds }.sortedBy { it.updated }.toMutableList()
+        unbound.forEach { entry ->
+            val index = remaining.indexOfFirst { it.id !in entry.knownSessionIds }
+            if (index >= 0) {
+                val session = remaining.removeAt(index)
+                terminals.bindSession(entry.tab, session.id)
+                assignedIds += session.id
+                updateTabTitle(entry.tab, session.title)
+            }
+        }
+    }
+
+    private fun updateTabTitle(tab: TerminalToolWindowTab, title: String) {
+        val name = title.trim().take(TAB_TITLE_CHARS).ifBlank { "New session" }
+        if (tab.content.displayName != name) tab.content.displayName = name
     }
 
     /** 按搜索框内容过滤并刷新计数/空状态。 */
@@ -233,6 +337,7 @@ internal class SessionsPanel(
                 if (ok) {
                     deletedIds.add(session.id)
                     allSessions = allSessions.filterNot { it.id == session.id }
+                    OpenCodeSessionsStore.getInstance(project).update(executable, allSessions)
                     applyFilter()
                 } else {
                     NotificationGroupManager.getInstance()
@@ -248,10 +353,10 @@ internal class SessionsPanel(
         }
     }
 
-    private fun openTerminal(session: OpenCodeSession?) {
-        val basePath = project.basePath ?: return
+    private fun openTerminal(session: OpenCodeSession?): TerminalToolWindowTab? {
+        val basePath = project.basePath ?: return null
         val tabName = session?.title?.take(TAB_TITLE_CHARS)?.takeIf { it.isNotBlank() } ?: "New session"
-        try {
+        return try {
             val tab = TerminalLauncher.createTab(
                 project = project,
                 workingDirectory = basePath,
@@ -260,10 +365,15 @@ internal class SessionsPanel(
                 sessionId = session?.id,
                 tabName = tabName,
             )
+            val knownSessionIds = if (session == null) allSessions.map { it.id }.toSet() else emptySet()
+            OpenCodeTerminals.getInstance(project).register(tab, session?.id, knownSessionIds)
+            ensureTimerRunning()
             tab.content.isCloseable = true
             toolWindow.contentManager.setSelectedContent(tab.content, true)
+            tab
         } catch (e: Throwable) {
             log.warn("[SessionsPanel] failed to open terminal: ${e.message}", e)
+            null
         }
     }
 
@@ -381,6 +491,10 @@ internal class SessionsPanel(
     private companion object {
         const val TAB_TITLE_CHARS = 20
         const val DELETE_HIT_WIDTH = 40
+        const val REFRESH_INTERVAL_MS = 3000
+        const val DEFAULT_SPLITTER_PROPORTION = 0.68f
+        const val MIN_SPLITTER_PROPORTION = 0.15f
+        const val MAX_SPLITTER_PROPORTION = 0.85f
         val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm")
     }
 }
