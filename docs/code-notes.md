@@ -283,11 +283,14 @@ highlighter.gutterIconRenderer = HoverAddGutterRenderer(editor, line)
 2. 已有 session：先查 `OpenCodeTerminals` 里是否已有该 sessionId 的打开终端 tab
    - 有 → 直接发
    - 没有 → `openSession(session)` 用 `opencode --session <id>` 打开后发
-3. 新打开的终端需要等待就绪（`CodeNotesSender.waitForSessionReadyAndSend`）
+3. 工具窗隐藏/首次启动时，`CodeNotesSender` 先用 `show/activate` 回调等工具窗真正可见，再查找已有终端或创建新终端；
+   目标 session 已有终端时幂等复用并聚焦，不会重复开 tab
+4. 新打开的终端需要等待就绪（`CodeNotesSender.waitForSessionReadyAndSend`）
    - 后台线程轮询 `tab.view.sessionState.value is TerminalViewSessionState.Running`（最长 20s）
    - 再等 `NEW_SESSION_TUI_SETTLE_MS = 1500ms` 让 TUI 初始化
-   - 回到 EDT 发送；发送前/打开 tab 后会切到该 tab 并聚焦终端
-4. 弹窗里的 `Send to TUI` 与批量 `Send` 共用 `CodeNotesSender`，直接发送失败时 note 会留在 Code Notes 里
+   - 回到 EDT 发送；`trySend` 失败会短暂重试；发送前/打开 tab 后会切到该 tab 并聚焦终端
+5. 弹窗里的 `Send to TUI` 与批量 `Send` 共用 `CodeNotesSender`，直接发送失败时 note 会留在 Code Notes 里
+6. 首次启动 `OpenCodeSessionsStore` 为空时，`Add Note` 会在后台解析 executable 并加载 session 列表后再弹窗，目标菜单能列出已有 session
 4. 渲染并输入终端：
 
 ```kotlin

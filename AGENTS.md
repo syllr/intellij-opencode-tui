@@ -12,7 +12,7 @@ IntelliJ Platform 插件（Kotlin）：在 IDE 的 **OpenCode 工具窗口** / T
 - 依赖 bundled Terminal 插件 `org.jetbrains.plugins.terminal`（Reworked Terminal API），
   必须同时在 `gradle.properties` 的 `platformBundledPlugins` 与 `plugin.xml` 的 `<depends>` 声明
 - 运行依赖只有 Gson 2.10.1（解析 `opencode session list --format json`）；无 HTTP 代码；测试依赖 JUnit 4 + opentest4j（纯 JUnit，不起 IDE 沙箱）
-- 版本号在 `gradle.properties` 的 `pluginVersion`（当前 `2.0.10`）
+- 版本号在 `gradle.properties` 的 `pluginVersion`（当前 `2.0.11`）
 
 ## STRUCTURE
 

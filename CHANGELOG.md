@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+## [2.0.11] - 2026-12-17
+
+### Fixed
+
+- Send TUI / Code Notes `Send` 在工具窗未打开、首次启动或目标终端尚未打开时失败的问题：先通过显示/激活回调等工具窗真正可见，再幂等复用已打开终端或新建终端；终端启动不再延迟到 UI 显示后，并在发送失败时短暂重试
+- 首次启动且 `OpenCodeSessionsStore` 尚未刷新时，后台解析 `opencode` 可执行文件并加载 session 列表；`Add Note` 弹窗也能正确列出已有 session 和恢复上次目标
+
 ## [2.0.10] - 2026-12-15
 
 ### Added
