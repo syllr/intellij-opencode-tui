@@ -149,8 +149,9 @@ internal object TerminalLauncher {
             .shellCommand(command(executable ?: "opencode", sessionId))
             .tabName(tabName)
             .requestFocus(false)
-            // 工具窗可能还没完全显示（例如 Send TUI 首次打开）；不延迟启动 PTY，避免发送时一直等不到 Running
-            .deferSessionStartUntilUiShown(false)
+            // 必须等终端组件真正显示并完成布局后才启动 PTY：
+            // 提前启动会用默认 80x20 尺寸，opencode TUI 只渲染在工具窗一部分，开关一次窗口才恢复
+            .deferSessionStartUntilUiShown(true)
             .closeOnProcessTermination(true)
             .restoreOnProjectReopen(false)
         builder.contentManager(contentManager)

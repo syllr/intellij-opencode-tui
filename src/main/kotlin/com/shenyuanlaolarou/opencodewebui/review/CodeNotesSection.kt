@@ -4,6 +4,7 @@ import com.intellij.icons.AllIcons
 import com.intellij.ide.projectView.ProjectView
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
+import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.Project
@@ -51,7 +52,7 @@ internal class CodeNotesSection(
     private val project: Project,
     private val toolWindow: ToolWindow,
     private val onVisibilityChanged: (Boolean) -> Unit = {},
-) {
+) : Disposable {
     private data class Group(
         val key: String,
         val title: String,
@@ -69,6 +70,19 @@ internal class CodeNotesSection(
     private val service = CodeNotesService.getInstance(project)
     private val store = OpenCodeSessionsStore.getInstance(project)
     private val model = DefaultListModel<Row>()
+    private var disposed = false
+
+    private val notesListener: () -> Unit = {
+        ApplicationManager.getApplication().invokeLater {
+            if (!disposed && !project.isDisposed) refresh()
+        }
+    }
+
+    private val storeListener: () -> Unit = {
+        ApplicationManager.getApplication().invokeLater {
+            if (!disposed && !project.isDisposed) refresh()
+        }
+    }
 
     private val titleLabel = JBLabel().apply {
         foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
@@ -203,16 +217,8 @@ internal class CodeNotesSection(
     private var hoverIndex = -1
 
     init {
-        service.addListener {
-            ApplicationManager.getApplication().invokeLater {
-                if (!project.isDisposed) refresh()
-            }
-        }
-        store.addListener {
-            ApplicationManager.getApplication().invokeLater {
-                if (!project.isDisposed) refresh()
-            }
-        }
+        service.addListener(notesListener)
+        store.addListener(storeListener)
         // 列表宽度固定为 viewport 宽度，阻止长文本撑宽 JList 造成横向溢出
         scrollPane.viewport.addComponentListener(object : ComponentAdapter() {
             override fun componentResized(e: ComponentEvent) = updateListWidth()
@@ -221,6 +227,13 @@ internal class CodeNotesSection(
     }
 
     fun component(): JPanel = component
+
+    override fun dispose() {
+        if (disposed) return
+        disposed = true
+        service.removeListener(notesListener)
+        store.removeListener(storeListener)
+    }
 
     private fun updateListWidth() {
         val width = scrollPane.viewport.width

@@ -3,6 +3,7 @@ package com.shenyuanlaolarou.opencodewebui.shortcuts
 import com.intellij.notification.NotificationAction
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
+import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.KeyboardShortcut
 import com.intellij.openapi.actionSystem.Shortcut
 import com.intellij.openapi.application.ApplicationManager
@@ -32,13 +33,14 @@ import javax.swing.KeyStroke
  * 和 Air 一样，Got It 会修改用户 keymap 文件；卸载插件后需要在 Settings | Keymap 里手动把
  * "Activate Bookmarks Tool Window" 的快捷键恢复回来。
  */
-class OpenCodeShortcutTakeover {
+class OpenCodeShortcutTakeover : Disposable {
 
     private val log = thisLogger()
     private var applying = false
+    private val connection = ApplicationManager.getApplication().messageBus.connect()
 
     init {
-        ApplicationManager.getApplication().messageBus.connect().subscribe(
+        connection.subscribe(
             KeymapManagerListener.TOPIC,
             object : KeymapManagerListener {
                 override fun activeKeymapChanged(keymap: Keymap?) {
@@ -46,6 +48,10 @@ class OpenCodeShortcutTakeover {
                 }
             },
         )
+    }
+
+    override fun dispose() {
+        connection.disconnect()
     }
 
     fun onStarted() {

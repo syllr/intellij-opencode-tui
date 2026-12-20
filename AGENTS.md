@@ -12,7 +12,7 @@ IntelliJ Platform 插件（Kotlin）：在 IDE 的 **OpenCode 工具窗口** / T
 - 依赖 bundled Terminal 插件 `org.jetbrains.plugins.terminal`（Reworked Terminal API），
   必须同时在 `gradle.properties` 的 `platformBundledPlugins` 与 `plugin.xml` 的 `<depends>` 声明
 - 运行依赖只有 Gson 2.10.1（解析 `opencode session list --format json`）；无 HTTP 代码；测试依赖 JUnit 4 + opentest4j（纯 JUnit，不起 IDE 沙箱）
-- 版本号在 `gradle.properties` 的 `pluginVersion`（当前 `2.0.11`）
+- 版本号在 `gradle.properties` 的 `pluginVersion`（当前 `2.0.13`）
 
 ## STRUCTURE
 
@@ -54,11 +54,14 @@ IntelliJ Platform 插件（Kotlin）：在 IDE 的 **OpenCode 工具窗口** / T
 
 - **不内嵌浏览器**：不要重新引入 JCEF；TUI 交给 Terminal 插件（`TerminalToolWindowTabsManager.createTabBuilder()`）
 - **工具窗口**：id `OpenCodeWeb`，标题 `OpenCode`（`toolWindow.setTitle/setStripeTitle`），图标 `/icons/ocw.svg`；
-  内容在项目打开时创建，但**只有窗口真正显示时才**刷新会话列表/建终端
+  内容在项目打开时创建；终端只在用户点击会话 / New session / Send note 时创建
+- **会话列表刷新与工具窗无关**：`OpenCodeSessionsStore` 是项目级服务，由 `OpenCodeSessionsStartupActivity`
+  （`postStartupActivity`）在**项目打开时**立刻创建并启动每 3s 定时刷新（`refreshNow()`，不依赖工具窗是否创建/显示/激活）；
+  `SessionsPanel` 只订阅 store 渲染列表并在工具窗显示时额外触发一次刷新，重启定时器/刷新逻辑不要再放回面板里
 - **可执行文件解析**：`TerminalLauncher.resolveExecutable()` 先用登录 shell（`$SHELL -lc 'command -v opencode'`，Windows `where opencode`）
   的 PATH 解析，失败再查常见安装目录（`~/.opencode/bin` 等）；后台线程调用，失败退回 `opencode`。
   不要用 Terminal 插件的 `TerminalAgentResolver` / `terminalAgentProvider`：它们在 2026.3 标记为 internal，会被 plugin verifier 拦下
-- **工具窗首页是会话列表**（`SessionsPanel`）：每次列表显示时后台执行
+- **工具窗首页是会话列表**（`SessionsPanel` 渲染 `OpenCodeSessionsStore`）：store 定时（3s）后台执行
   `opencode session list -n 100000 --format json`（`ProcessBuilder`，10s 超时；CLI 默认只有 100 条，传大 `-n` 取全部），
   按 `updated` 倒序，过滤 `id` 不是 `ses…` 开头的；搜索框按标题/ID 过滤；
   点击某条 → 在本工具窗 ContentManager 新开终端 tab `opencode --session <id>`（tab 名取会话标题前 20 字，可关闭）；
@@ -70,8 +73,14 @@ IntelliJ Platform 插件（Kotlin）：在 IDE 的 **OpenCode 工具窗口** / T
   Windows 用 `cmd.exe /c "set OPENCODE_CLI_CONFIG_CONTENT=... && <opencode>"`；路径含空格加单引号。
   `OPENCODE_CLI_CONFIG_CONTENT` 用来关掉 TUI 自带的二级会话 tab 条（外层工具窗已经有 tab）；
   **不传 `--continue`**（opencode 2.5.1 上游 bug：TUI 用占位 sessionID `dummy` 建路由导致 schema 报错）
+- **Send note 等待 TUI 就绪**（`CodeNotesSender`）：新开终端 Send 时不能只靠固定 sleep；
+  用退避轮询（500ms → 1s → 2s → 2s …，最长 180s）等 `sessionState` Running 且终端文本模型
+  （`tab.view.outputModels.active.value`，在 EDT 读取）已有首屏输出、连续两次轮询输出未变化才发送，
+  否则 opencode 启动慢时输入会被吞或报错
 - **工具窗内建 tab**：`TerminalLauncher.createTab` 用 `createTabBuilder().contentManager(toolWindow.contentManager).requestFocus(false)`；
-  `requestFocus` 必须 false，否则 Terminal 插件会去激活它自己的工具窗；`canCloseContents="true"`，终端 tab 可关闭
+  `requestFocus` 必须 false，否则 Terminal 插件会去激活它自己的工具窗；`canCloseContents="true"`，终端 tab 可关闭；
+  `deferSessionStartUntilUiShown(true)` 必须保持：等终端组件显示并布局后才启动 PTY 才能拿到正确网格尺寸，
+  设成 false 会以默认 80x20 启动，opencode TUI 首次打开只占工具窗一部分（开关一次窗口才恢复）
 - **快捷键开关工具窗**：`ToggleOpenCodeToolWindowAction` 继承 `ActivateToolWindowAction("OpenCodeWeb")` +
   `ActionPromoter`，只在本次按键同时命中本工具窗 action 时压掉 `ActivateBookmarksToolWindow` 与 Air 的 `air.threads` 激活 action，不碰 Bookmarks 的其他快捷键或其他 action（keymap 接管只改 Bookmarks，不动 Air）；
   `plugin.xml` 声明 `$default: alt 2`、`Mac OS X / 10.5+: meta 2 replace-all`（`replace-all` 只清掉本插件 action 自己的默认键，保证 Mac 上只有 Cmd+2 没有 Alt+2，不影响其他 action），action id `ActivateOpenCodeWebToolWindow`

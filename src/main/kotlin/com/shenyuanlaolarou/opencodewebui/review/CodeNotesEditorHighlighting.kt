@@ -1,5 +1,6 @@
 package com.shenyuanlaolarou.opencodewebui.review
 
+import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.application.ApplicationManager
@@ -22,6 +23,7 @@ import com.intellij.openapi.editor.markup.TextAttributes
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.IconLoader
+import com.intellij.openapi.util.Key
 import com.intellij.openapi.util.TextRange
 import com.intellij.ui.JBColor
 import com.intellij.ui.awt.RelativePoint
@@ -29,6 +31,7 @@ import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBTextArea
 import com.intellij.util.ui.JBUI
+import com.shenyuanlaolarou.opencodewebui.projectServiceOrCreate
 import com.shenyuanlaolarou.opencodewebui.terminal.OpenCodeSessionsStore
 import java.awt.BorderLayout
 import java.awt.Color
@@ -54,12 +57,22 @@ import javax.swing.JPanel
  * - 批注增删或发送后自动刷新所有打开的编辑器
  */
 @Service(Service.Level.PROJECT)
-internal class CodeNotesEditorHighlighting(private val project: Project) {
+internal class CodeNotesEditorHighlighting(private val project: Project) : Disposable {
 
+    private val service = CodeNotesService.getInstance(project)
     private val highlighters = HashMap<Editor, MutableList<RangeHighlighter>>()
     private val hoverHighlighters = HashMap<Editor, RangeHighlighter>()
     private val hoverLines = HashMap<Editor, Int>()
     private val trackedEditors = HashSet<Editor>()
+    private val mouseMotionListeners = HashMap<Editor, EditorMouseMotionListener>()
+    private val mouseListeners = HashMap<Editor, EditorMouseListener>()
+    private var disposed = false
+
+    private val notesListener: () -> Unit = {
+        ApplicationManager.getApplication().invokeLater {
+            if (!disposed && !project.isDisposed) refreshAllEditors()
+        }
+    }
 
     private data class ActiveCard(val key: String, val popup: JBPopup)
     private var activeCard: ActiveCard? = null
@@ -67,13 +80,9 @@ internal class CodeNotesEditorHighlighting(private val project: Project) {
     private var lastClosedCardAt = 0L
 
     init {
-        CodeNotesService.getInstance(project).addListener {
-            ApplicationManager.getApplication().invokeLater {
-                if (!project.isDisposed) refreshAllEditors()
-            }
-        }
+        service.addListener(notesListener)
         ApplicationManager.getApplication().invokeLater {
-            if (!project.isDisposed) refreshAllEditors()
+            if (!disposed && !project.isDisposed) refreshAllEditors()
         }
     }
 
@@ -90,7 +99,7 @@ internal class CodeNotesEditorHighlighting(private val project: Project) {
         }
         val file = FileDocumentManager.getInstance().getFile(editor.document) ?: return
         val filePath = CodeNotesPaths.projectRelativePath(project, file)
-        val notes = CodeNotesService.getInstance(project).all().mapNotNull { note ->
+        val notes = service.all().mapNotNull { note ->
             val scope = note.scope as? CodeNoteScope.Lines ?: return@mapNotNull null
             if (scope.filePath == filePath) note to scope else null
         }
@@ -121,6 +130,7 @@ internal class CodeNotesEditorHighlighting(private val project: Project) {
     }
 
     fun forgetEditor(editor: Editor) {
+        removeEditorMouseListeners(editor)
         clearHover(editor)
         highlighters.remove(editor)
         trackedEditors.remove(editor)
@@ -129,20 +139,33 @@ internal class CodeNotesEditorHighlighting(private val project: Project) {
     /** 每个编辑器挂一次鼠标监听：悬停 gutter 显示添加 note 的图标，移出 gutter 清除。 */
     private fun ensureMouseTracking(editor: Editor) {
         if (!trackedEditors.add(editor)) return
-        editor.addEditorMouseMotionListener(object : EditorMouseMotionListener {
+        val motionListener = object : EditorMouseMotionListener {
             override fun mouseMoved(event: EditorMouseEvent) {
                 onMouseMoved(editor, event)
             }
-        })
-        editor.addEditorMouseListener(object : EditorMouseListener {
+        }
+        val mouseListener = object : EditorMouseListener {
             override fun mouseExited(event: EditorMouseEvent) {
                 clearHover(editor)
             }
-        })
+        }
+        mouseMotionListeners[editor] = motionListener
+        mouseListeners[editor] = mouseListener
+        editor.addEditorMouseMotionListener(motionListener)
+        editor.addEditorMouseListener(mouseListener)
+    }
+
+    private fun removeEditorMouseListeners(editor: Editor) {
+        mouseMotionListeners.remove(editor)?.let { listener ->
+            runCatching { editor.removeEditorMouseMotionListener(listener) }
+        }
+        mouseListeners.remove(editor)?.let { listener ->
+            runCatching { editor.removeEditorMouseListener(listener) }
+        }
     }
 
     private fun onMouseMoved(editor: Editor, event: EditorMouseEvent) {
-        if (project.isDisposed) return
+        if (disposed || project.isDisposed) return
         val area = event.area
         val isGutter = area == EditorMouseEventArea.LINE_NUMBERS_AREA ||
             area == EditorMouseEventArea.ANNOTATIONS_AREA ||
@@ -183,7 +206,7 @@ internal class CodeNotesEditorHighlighting(private val project: Project) {
         val file = FileDocumentManager.getInstance().getFile(editor.document) ?: return false
         val filePath = CodeNotesPaths.projectRelativePath(project, file)
         val lineNumber = line + 1
-        return CodeNotesService.getInstance(project).all().any { note ->
+        return service.all().any { note ->
             val scope = note.scope as? CodeNoteScope.Lines ?: return@any false
             scope.filePath == filePath && lineNumber in scope.startLine..scope.endLine
         }
@@ -300,7 +323,7 @@ internal class CodeNotesEditorHighlighting(private val project: Project) {
                 val popup = popupRef[0]
                 popup?.cancel()
                 if (activeCard?.key == key) activeCard = null
-                CodeNotesService.getInstance(project).remove(note.id)
+                service.remove(note.id)
             }
         }
 
@@ -424,11 +447,30 @@ internal class CodeNotesEditorHighlighting(private val project: Project) {
         return if (session == null) "$title (session removed)" else title
     }
 
+    override fun dispose() {
+        disposed = true
+        service.removeListener(notesListener)
+        activeCard?.popup?.cancel()
+        activeCard = null
+        trackedEditors.toList().forEach { editor ->
+            removeEditorMouseListeners(editor)
+            clearHover(editor)
+            highlighters.remove(editor)?.forEach { highlighter ->
+                runCatching { editor.markupModel.removeHighlighter(highlighter) }
+            }
+        }
+        trackedEditors.clear()
+        highlighters.clear()
+        hoverHighlighters.clear()
+        hoverLines.clear()
+    }
+
     companion object {
         private val HIGHLIGHT_BACKGROUND = JBColor(Color(255, 245, 200), Color(77, 66, 34))
         private const val CARD_CLOSE_SUPPRESS_NANOS = 150_000_000L
+        private val FALLBACK_KEY = Key.create<CodeNotesEditorHighlighting>("opencode.codeNotesHighlighting.fallback")
 
         fun getInstance(project: Project): CodeNotesEditorHighlighting =
-            project.getService(CodeNotesEditorHighlighting::class.java)
+            projectServiceOrCreate(project, FALLBACK_KEY) { CodeNotesEditorHighlighting(project) }
     }
 }

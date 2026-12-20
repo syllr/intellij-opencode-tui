@@ -108,7 +108,15 @@ internal object CodeNotesSender {
         waitForSessionReadyAndSend(project, tab, notes, waitForTui = true)
     }
 
-    /** 等待终端会话 Running；新开的 TUI 再多等一点初始化时间，避免第一段输入被吞。 */
+    /**
+     * 等待终端会话 Running；新开的 TUI 还要等它真正渲染完成首屏并稳定下来再发送。
+     *
+     * 不能只靠固定 sleep：opencode 启动时可能因为后台服务重启/版本切换耗时 2~3 秒以上，
+     * 在 TUI 还没渲染/连上服务时就把文本和 Enter 写进 PTY，会吞掉输入或在 TUI 里报
+     * 提交失败（会话里也没有收到这条消息）。
+     *
+     * 新终端就绪等待采用退避轮询：500ms → 1s → 2s → 2s …，最长等待 180s。
+     */
     private fun waitForSessionReadyAndSend(
         project: Project,
         tab: TerminalToolWindowTab,
@@ -116,21 +124,72 @@ internal object CodeNotesSender {
         waitForTui: Boolean,
     ) {
         AppExecutorUtil.getAppExecutorService().execute {
-            val timeout = if (waitForTui) NEW_SESSION_READY_TIMEOUT_MS else EXISTING_TAB_READY_TIMEOUT_MS
-            val deadline = System.currentTimeMillis() + timeout
-            while (System.currentTimeMillis() < deadline &&
-                tab.view.sessionState.value !is TerminalViewSessionState.Running
-            ) {
-                Thread.sleep(POLL_INTERVAL_MS)
-            }
             if (waitForTui) {
-                // 给 opencode TUI 一点初始化时间
-                Thread.sleep(NEW_SESSION_TUI_SETTLE_MS)
+                val startedAt = System.currentTimeMillis()
+                val ready = waitForTuiReady(project, tab)
+                log.info(
+                    "[CodeNotesSender] TUI ready=$ready after ${System.currentTimeMillis() - startedAt}ms " +
+                        "(session state=${tab.view.sessionState.value})",
+                )
+            } else {
+                val deadline = System.currentTimeMillis() + EXISTING_TAB_READY_TIMEOUT_MS
+                while (System.currentTimeMillis() < deadline &&
+                    tab.view.sessionState.value !is TerminalViewSessionState.Running
+                ) {
+                    Thread.sleep(POLL_INTERVAL_MS)
+                }
             }
             ApplicationManager.getApplication().invokeLater {
                 if (!project.isDisposed) deliver(project, tab, notes)
             }
         }
+    }
+
+    /**
+     * 退避轮询等待 opencode TUI 就绪：会话 Running + 终端已渲染出文本且连续两次轮询输出未变化。
+     * 只读取终端文本模型（EDT 上），不依赖具体界面文案，避免不同版本/语言/配置下误判。
+     */
+    private fun waitForTuiReady(project: Project, tab: TerminalToolWindowTab): Boolean {
+        val deadline = System.currentTimeMillis() + TUI_READY_TIMEOUT_MS
+        var backoffIndex = 0
+        var hasContent = false
+        var lastStamp = Long.MIN_VALUE
+        while (true) {
+            val remaining = deadline - System.currentTimeMillis()
+            if (remaining <= 0 || project.isDisposed) return false
+            val interval = when (backoffIndex) {
+                0 -> TUI_READY_BACKOFF_START_MS
+                1 -> TUI_READY_BACKOFF_SECOND_MS
+                else -> TUI_READY_BACKOFF_MAX_MS
+            }
+            backoffIndex++
+            try {
+                Thread.sleep(minOf(interval, remaining))
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return false
+            }
+            if (project.isDisposed) return false
+            val state = tab.view.sessionState.value
+            if (state is TerminalViewSessionState.Terminated) return false
+            if (state !is TerminalViewSessionState.Running) continue
+            val snapshot = readTerminalRenderSnapshot(tab) ?: return false
+            if (!snapshot.hasContent) continue
+            if (hasContent && snapshot.stamp == lastStamp) return true
+            hasContent = true
+            lastStamp = snapshot.stamp
+        }
+    }
+
+    private data class TerminalRenderSnapshot(val hasContent: Boolean, val stamp: Long)
+
+    private fun readTerminalRenderSnapshot(tab: TerminalToolWindowTab): TerminalRenderSnapshot? {
+        var snapshot: TerminalRenderSnapshot? = null
+        ApplicationManager.getApplication().invokeAndWait {
+            val model = tab.view.outputModels.active.value
+            snapshot = TerminalRenderSnapshot(model.textLength > 0, model.modificationStamp)
+        }
+        return snapshot
     }
 
     private fun deliver(project: Project, tab: TerminalToolWindowTab, notes: List<CodeNote>, attempt: Int = 0) {
@@ -227,9 +286,11 @@ internal object CodeNotesSender {
 
     private const val TAB_TITLE_CHARS = 20
     private const val POLL_INTERVAL_MS = 100L
-    private const val NEW_SESSION_READY_TIMEOUT_MS = 20_000L
     private const val EXISTING_TAB_READY_TIMEOUT_MS = 3_000L
-    private const val NEW_SESSION_TUI_SETTLE_MS = 1_500L
+    private const val TUI_READY_TIMEOUT_MS = 180_000L
+    private const val TUI_READY_BACKOFF_START_MS = 500L
+    private const val TUI_READY_BACKOFF_SECOND_MS = 1_000L
+    private const val TUI_READY_BACKOFF_MAX_MS = 2_000L
     private const val SEND_RETRY_DELAY_MS = 200L
     private const val MAX_SEND_ATTEMPTS = 15
 }

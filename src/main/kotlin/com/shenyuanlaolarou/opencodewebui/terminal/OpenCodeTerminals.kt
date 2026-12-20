@@ -1,9 +1,12 @@
 package com.shenyuanlaolarou.opencodewebui.terminal
 
+import com.intellij.openapi.Disposable
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.Key
 import com.intellij.terminal.frontend.toolwindow.TerminalToolWindowTab
 import com.intellij.ui.content.Content
+import com.shenyuanlaolarou.opencodewebui.projectServiceOrCreate
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -13,7 +16,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  * 看不到我们挂在 `OpenCodeWeb` 工具窗里的终端 tab，所以必须自己登记。
  */
 @Service(Service.Level.PROJECT)
-internal class OpenCodeTerminals {
+internal class OpenCodeTerminals : Disposable {
 
     class Entry(
         val tab: TerminalToolWindowTab,
@@ -39,8 +42,14 @@ internal class OpenCodeTerminals {
         entries.firstOrNull { it.tab.content === tab.content }?.sessionId = sessionId
     }
 
+    override fun dispose() {
+        entries.clear()
+    }
+
     companion object {
+        private val FALLBACK_KEY = Key.create<OpenCodeTerminals>("opencode.terminals.fallback")
+
         fun getInstance(project: Project): OpenCodeTerminals =
-            project.getService(OpenCodeTerminals::class.java)
+            projectServiceOrCreate(project, FALLBACK_KEY) { OpenCodeTerminals() }
     }
 }

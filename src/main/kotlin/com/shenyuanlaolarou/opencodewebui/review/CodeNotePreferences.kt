@@ -3,6 +3,8 @@ package com.shenyuanlaolarou.opencodewebui.review
 import com.intellij.ide.util.PropertiesComponent
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.Key
+import com.shenyuanlaolarou.opencodewebui.projectServiceOrCreate
 import com.shenyuanlaolarou.opencodewebui.terminal.OpenCodeSession
 
 /**
@@ -43,7 +45,9 @@ internal class CodeNotePreferences(private val project: Project) {
         private const val SESSION_PREFIX = "session:"
         private const val NEW_SESSION_VALUE = "new-session"
 
+        private val FALLBACK_KEY = Key.create<CodeNotePreferences>("opencode.codeNotePreferences.fallback")
+
         fun getInstance(project: Project): CodeNotePreferences =
-            project.getService(CodeNotePreferences::class.java)
+            projectServiceOrCreate(project, FALLBACK_KEY) { CodeNotePreferences(project) }
     }
 }

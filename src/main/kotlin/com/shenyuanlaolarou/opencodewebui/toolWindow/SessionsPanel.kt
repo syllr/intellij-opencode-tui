@@ -7,6 +7,7 @@ import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.DefaultActionGroup
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
+import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.diagnostic.thisLogger
 import com.intellij.openapi.project.Project
@@ -55,7 +56,6 @@ import javax.swing.KeyStroke
 import javax.swing.ListCellRenderer
 import javax.swing.ListSelectionModel
 import javax.swing.SwingConstants
-import javax.swing.Timer
 
 /**
  * OpenCode 工具窗口的首页：**当前项目的全部会话列表**。
@@ -64,16 +64,22 @@ import javax.swing.Timer
  * - 搜索框按标题/ID 过滤（列表很大时用来快速定位）
  * - 列表显示全部会话（按 updated 倒序），点击一条 → 在本工具窗新开终端 tab
  *   `opencode --session <id>`；每行右侧删除按钮 → `opencode session delete <id>`
- * - 每次列表重新显示时自动后台刷新
+ * - 列表数据来自项目级 [OpenCodeSessionsStore]（项目打开后即定时刷新）；面板只订阅渲染，重新显示时额外触发一次刷新
  * - 终端 tab 和 Sessions 列表 tab 共用工具窗 ContentManager，终端 tab 可关闭（右上角 X）
  */
 internal class SessionsPanel(
     private val project: Project,
     private val toolWindow: ToolWindow,
-) {
+) : Disposable {
     private val log = thisLogger()
+    private val store = OpenCodeSessionsStore.getInstance(project)
     private val model = DefaultListModel<OpenCodeSession>()
-    private var allSessions: List<OpenCodeSession> = emptyList()
+    private var disposed = false
+    private val notesSection: CodeNotesSection
+
+    private val storeListener: () -> Unit = {
+        if (!disposed && !project.isDisposed) refreshFromStore()
+    }
 
     private val sectionLabel = JBLabel("All sessions").apply {
         foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
@@ -112,20 +118,12 @@ internal class SessionsPanel(
 
     private val component = JPanel(BorderLayout())
 
-    private var executable: String? = null
-    private var loading = false
     private var hoverIndex = -1
     private val deleting = mutableSetOf<String>()
-    private val deletedIds = mutableSetOf<String>()
-
-    /** 定时刷新会话列表，用于跟进新会话自动生成的标题。 */
-    private val refreshTimer = Timer(REFRESH_INTERVAL_MS) { onTimerTick() }.apply {
-        isRepeats = true
-    }
 
     init {
         val newButton = linkLabel("New session") { openTerminal(null) }
-        val refreshButton = linkIcon(AllIcons.Actions.Refresh, "Refresh sessions") { refresh() }
+        val refreshButton = linkIcon(AllIcons.Actions.Refresh, "Refresh sessions") { store.refreshNow() }
         val actionRow = JPanel(BorderLayout()).apply {
             isOpaque = false
             border = JBUI.Borders.empty(0, 6, 0, 0)
@@ -157,7 +155,7 @@ internal class SessionsPanel(
             setShowDividerIcon(false)
             setShowDividerControls(false)
         }
-        val notesSection = CodeNotesSection(
+        notesSection = CodeNotesSection(
             project = project,
             toolWindow = toolWindow,
             onVisibilityChanged = { visible ->
@@ -168,7 +166,7 @@ internal class SessionsPanel(
                     }
                 } else {
                     ApplicationManager.getApplication().invokeLater {
-                        if (!project.isDisposed) splitter.proportion = lastProportion
+                        if (!disposed && !project.isDisposed) splitter.proportion = lastProportion
                     }
                 }
             },
@@ -238,56 +236,28 @@ internal class SessionsPanel(
         )
 
         component.addHierarchyListener { event ->
-            if ((event.changeFlags and HierarchyEvent.SHOWING_CHANGED.toLong()) != 0L) {
-                if (component.isShowing) {
-                    refresh()
-                    ensureTimerRunning()
-                } else if (openTerminalEntries().isEmpty()) {
-                    refreshTimer.stop()
-                }
+            if ((event.changeFlags and HierarchyEvent.SHOWING_CHANGED.toLong()) != 0L && component.isShowing) {
+                store.refreshNow()
             }
         }
-        if (component.isShowing) {
-            refresh()
-            ensureTimerRunning()
-        }
+        store.addListener(storeListener)
+        refreshFromStore()
     }
 
     fun component(): JComponent = component
 
-    private fun ensureTimerRunning() {
-        if (!refreshTimer.isRunning) refreshTimer.start()
+    override fun dispose() {
+        if (disposed) return
+        disposed = true
+        store.removeListener(storeListener)
+        notesSection.dispose()
     }
 
-    private fun onTimerTick() {
-        if (project.isDisposed) {
-            refreshTimer.stop()
-            return
-        }
-        if (!component.isShowing && openTerminalEntries().isEmpty()) {
-            refreshTimer.stop()
-            return
-        }
-        refresh()
-    }
-
-    private fun refresh() {
-        val basePath = project.basePath ?: return
-        if (loading) return
-        loading = true
-        AppExecutorUtil.getAppExecutorService().execute {
-            val exe = executable ?: TerminalLauncher.resolveExecutable()
-            val sessions = OpenCodeSessions.allSessions(basePath, exe)
-            ApplicationManager.getApplication().invokeLater {
-                loading = false
-                if (project.isDisposed) return@invokeLater
-                executable = exe
-                allSessions = sessions.filterNot { it.id in deletedIds }
-                OpenCodeSessionsStore.getInstance(project).update(exe, allSessions)
-                syncTerminalTitles(allSessions)
-                applyFilter()
-            }
-        }
+    /** 把 [OpenCodeSessionsStore] 的最新数据同步到列表 UI 和已打开的终端 tab。 */
+    private fun refreshFromStore() {
+        val sessions = store.sessions()
+        syncTerminalTitles(sessions)
+        applyFilter()
     }
 
     private fun openTerminalEntries() = OpenCodeTerminals.getInstance(project).all()
@@ -327,6 +297,7 @@ internal class SessionsPanel(
 
     /** 按搜索框内容过滤并刷新计数/空状态。 */
     private fun applyFilter() {
+        val allSessions = store.sessions()
         val query = searchField.text.trim()
         val visible = OpenCodeSessions.filter(allSessions, query)
         model.clear()
@@ -371,17 +342,14 @@ internal class SessionsPanel(
     private fun deleteSession(session: OpenCodeSession) {
         val basePath = project.basePath ?: return
         if (!deleting.add(session.id)) return
-        val exe = executable
+        val exe = store.executable()
         AppExecutorUtil.getAppExecutorService().execute {
             val ok = OpenCodeSessions.deleteSession(basePath, exe, session.id)
             ApplicationManager.getApplication().invokeLater {
                 deleting.remove(session.id)
-                if (project.isDisposed) return@invokeLater
+                if (disposed || project.isDisposed) return@invokeLater
                 if (ok) {
-                    deletedIds.add(session.id)
-                    allSessions = allSessions.filterNot { it.id == session.id }
-                    OpenCodeSessionsStore.getInstance(project).update(executable, allSessions)
-                    applyFilter()
+                    store.removeSession(session.id)
                 } else {
                     NotificationGroupManager.getInstance()
                         .getNotificationGroup("OpenCode")
@@ -404,13 +372,12 @@ internal class SessionsPanel(
                 project = project,
                 workingDirectory = basePath,
                 contentManager = toolWindow.contentManager,
-                executable = executable,
+                executable = store.executable(),
                 sessionId = session?.id,
                 tabName = tabName,
             )
-            val knownSessionIds = if (session == null) allSessions.map { it.id }.toSet() else emptySet()
+            val knownSessionIds = if (session == null) store.sessions().map { it.id }.toSet() else emptySet()
             OpenCodeTerminals.getInstance(project).register(tab, session?.id, knownSessionIds)
-            ensureTimerRunning()
             tab.content.isCloseable = true
             toolWindow.contentManager.setSelectedContent(tab.content, true)
             tab
@@ -534,7 +501,6 @@ internal class SessionsPanel(
     private companion object {
         const val TAB_TITLE_CHARS = 20
         const val DELETE_HIT_WIDTH = 40
-        const val REFRESH_INTERVAL_MS = 3000
         const val DEFAULT_SPLITTER_PROPORTION = 0.68f
         const val MIN_SPLITTER_PROPORTION = 0.15f
         const val MAX_SPLITTER_PROPORTION = 0.85f

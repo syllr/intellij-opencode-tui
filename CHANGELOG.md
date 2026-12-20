@@ -4,6 +4,21 @@
 
 ## [Unreleased]
 
+## [2.0.13] - 2026-12-20
+
+### Fixed
+
+- 会话列表刷新从 SessionsPanel 移到项目级 `OpenCodeSessionsStore`，由 `OpenCodeSessionsStartupActivity` 在项目打开时即启动定时刷新（不再依赖工具窗创建/显示/激活）；SessionsPanel 只订阅渲染，Code Notes 的目标菜单也能及时拿到最新会话
+- Send note 打开新终端时改为退避轮询（500ms → 1s → 2s …，最长 180s）等待 opencode TUI 首屏渲染稳定后再发送，避免启动慢（如后台服务因版本不一致重启）时输入被吞或报错
+- 修复首次打开 OpenCode 工具窗时 TUI 只占窗口一半、开关一次窗口才恢复的问题：终端会话改为等组件显示并完成布局后再启动（`deferSessionStartUntilUiShown(true)`），避免以默认 80x20 尺寸拉起 opencode
+
+## [2.0.12] - 2026-12-19
+
+### Fixed
+
+- 修复插件热重载/更新后 `CodeNotesService` 等类报 `ClassCastException`（同一个类出现在两个 `PluginClassLoader`）的问题：项目级服务获取时识别旧类加载器残留实例并自动创建当前插件的新实例兜底
+- 完善插件卸载生命周期清理：项目服务、Code Notes 面板、Sessions 面板、工具窗 Content 和快捷键接管服务在 dispose 时注销监听器、停止定时器、断开 MessageBus 连接并清理编辑器鼠标监听与高亮，避免旧 ClassLoader 泄漏
+
 ## [2.0.11] - 2026-12-17
 
 ### Fixed

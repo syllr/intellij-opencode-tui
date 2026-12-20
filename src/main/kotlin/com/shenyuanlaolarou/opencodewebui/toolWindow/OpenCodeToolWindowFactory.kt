@@ -23,6 +23,7 @@ class OpenCodeToolWindowFactory : ToolWindowFactory, DumbAware {
         val panel = SessionsPanel(project, toolWindow)
         val content = ContentFactory.getInstance().createContent(panel.component(), "Sessions", false)
         content.isCloseable = false
+        content.setDisposer(panel)
         toolWindow.contentManager.addContent(content)
     }
 

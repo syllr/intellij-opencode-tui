@@ -84,5 +84,8 @@
 
         <!-- 项目打开后触发一次快捷键接管检查（使用公开的 ProjectActivity 扩展点） -->
         <postStartupActivity implementation="com.shenyuanlaolarou.opencodewebui.shortcuts.OpenCodeShortcutStartupActivity"/>
+
+        <!-- 项目打开后就开始定时刷新 OpenCode 会话列表，不依赖工具窗是否显示 -->
+        <postStartupActivity implementation="com.shenyuanlaolarou.opencodewebui.terminal.OpenCodeSessionsStartupActivity"/>
     </extensions>
 </idea-plugin>
