@@ -25,9 +25,9 @@
 | `prompt/format/PromptFormat.kt` | 迁入的纯函数：选区 prompt 与诊断 prompt 输出契约（保留 `TRAILING_BLANK`） |
 | `prompt/actions/EditorPromptContext.kt` | 迁入的平台接线：选区复制、相对路径、诊断采集 |
 | `prompt/actions/CopyDiagnosticsAction.kt` | `Copy Diagnostics as Prompt` action（编辑器 `Copy / Paste Special` 子菜单） |
-| `terminal/OpenCodeSessionsStore.kt` | 项目级会话列表数据源，Sessions 列表刷新后同步给弹窗/Code Notes |
+| `terminal/OpenCodeSessionsStore.kt` | 项目级会话列表数据源，Sessions 列表页 / Add Note 弹窗触发刷新后同步给 Code Notes |
 | `terminal/OpenCodeTerminals.kt` | 记录自定义 OpenCode 工具窗里的终端 tab 与 sessionId（`TabsManager.tabs` 看不到这些 tab） |
-| `toolWindow/SessionsPanel.kt` | Sessions 列表、3 秒定时刷新、标题同步、与 Code Notes 的可拖动 `JBSplitter` |
+| `toolWindow/SessionsPanel.kt` | Sessions 列表、前台 3 秒定时刷新、标题同步、与 Code Notes 的可拖动 `JBSplitter` |
 | `resources/META-INF/plugin.xml` | 动作注册、右键菜单/子菜单挂载、快捷键 `Ctrl+\`、`editorFactoryListener` |
 
 ---
@@ -364,7 +364,7 @@ src/Foo.kt
 - 两个 prompt 动作只挂在编辑器右键 `Copy / Paste Special` 子菜单（**不占顶层菜单**）：
   - `Copy as Prompt`（同一上下文分发 action）
   - `Copy Diagnostics as Prompt`（`CopyDiagnosticsAction`，当前文件 ERROR/WARNING 列表，无快捷键）
-- 输出格式契约在 `prompt/format/PromptFormat.kt` + `PromptFormatTest`，迁移时保持与 enhance 原实现逐字节一致。
+- 输出格式契约在 `prompt/format/PromptFormat.kt`，迁移时保持与 enhance 原实现逐字节一致。
 
 ---
 
@@ -372,24 +372,29 @@ src/Foo.kt
 
 `OpenCodeSessionsStore`（项目级）是 Sessions 面板与 Add Note 弹窗/Code Notes 共用的会话数据源：
 
-- `SessionsPanel.refresh()` 拉取 `opencode session list -n 100000 --format json` 后调用 `store.update(exe, allSessions)`
-- `store.update` 先比较 `executable` 和列表，没变化不通知监听器（避免每 3 秒刷新 Code Notes）
+- `store.refreshNow(onReady)` 后台执行 `opencode session list -n 100000 --format json`，成功后比较 `executable` 和列表，
+  有变化才通知监听器；失败/超时保留旧列表
+- 刷新入口，共用同一份内存数据：
+  - `SessionsPanel`：面板在前台（`component.isShowing` 且工具窗可见，即 Sessions tab 选中）时立刻刷新一次，并启动每 3 秒的 `Timer`；离开前台停止定时
+  - `CodeNoteCreator`：打开 Add Note 弹窗时先用缓存立即展示，同时 `refreshNow` 一次并在完成后更新弹窗的会话列表
+  - 打开 New session 终端（`SessionsPanel.openTerminal(null)` / `CodeNotesSender` 发送到 New session）直接用当前
+    `store.sessions()` 快照，不等待刷新；选中的 New session 终端 tab 尚未绑定会话时保持 3 秒定时刷新，最多 20 次后停止
+  - New session tab 仅在「唯一未绑定 tab + 唯一未见过的候选会话」时自动绑定，多候选不绑
 - Code Notes 监听 store 变化重新分组/刷新
-- 删除会话成功后也会 `store.update(...)`
+- 删除会话成功后通过 `store.removeSession(id)` 从列表移除
 
 ### 定时刷新与终端标题同步
 
 `SessionsPanel`：
 
-- `refreshTimer` 每 `3000ms` 在面板显示或有打开的终端 tab 时刷新列表（用于跟进新会话自动生成的标题）
+- `refreshTimer` 仅当 Sessions 列表在前台时每 `3000ms` 刷新列表（用于跟进新会话自动生成的标题）
 - `OpenCodeTerminals` 需要自己登记终端 tab：`TerminalToolWindowTabsManager.tabs` 只扫描 Terminal 插件自己的
   工具窗 ContentManager，看不到我们挂在 `OpenCodeWeb` 工具窗里的终端 tab
 - `syncTerminalTitles(sessions)`：
   - 已绑定 sessionId 的 tab：会话标题变化时更新 `Content.displayName`（截断 20 字符）
-  - 未绑定的 `New session` tab：用 `knownSessionIds`（创建时列表里的 session id）排除旧会话后，
-    把剩余新会话按 `updated` 升序贪心绑定到未绑定 tab
-  - 这是启发式：多个 New session tab 与外部并发新会话理论上可能配错；要彻底避免可改成不确定时不绑定，
-    发送时直接新开 `--session` 终端
+  - 未绑定的 `New session` tab：用 `knownSessionIds`（创建时列表里的 session id）排除旧会话后，仅在唯一未绑定 tab
+    且唯一候选会话时自动绑定；多候选时不绑定
+  - 多个 New session tab 或外部并发新会话时可能保持未绑定，发送时直接新开 `--session` 终端
 
 ---
 
@@ -398,7 +403,7 @@ src/Foo.kt
 1. **Code Notes 只在内存**：重启 IDE 会清空（`lastCodeNoteTarget` 会持久化，但 note 不持久化）
 2. **没有 diff 侧别/版本锚点**：在历史 diff 里加 note 按当前文件路径记录，未区分 Before/After；
    文件大改后高亮行号可能偏移（编辑过程中 `RangeHighlighter` 会自动跟随偏移）
-3. **3 秒轮询**：面板可见或有终端 tab 时每 3 秒跑一次 CLI 列表；会话特别多时有开销
+3. **3 秒轮询**：仅 Sessions 列表在前台，或选中的 New session 终端 tab 尚未绑定会话时每 3 秒跑一次 CLI 列表；其余情况停止
 4. **New session 绑定启发式**：见第五节
 5. **弹窗箭头按钮**：手动插入 `DialogWrapper` 按钮面板，平台 UI 大改时需要复查
 6. **待发送 note 和 Gutter 悬停图标都在 `CodeNotesEditorHighlighting`**：后续改动先看 `refreshEditor`（常驻高亮）

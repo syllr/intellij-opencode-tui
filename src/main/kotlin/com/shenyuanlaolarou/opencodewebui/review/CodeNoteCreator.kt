@@ -1,11 +1,7 @@
 package com.shenyuanlaolarou.opencodewebui.review
 
-import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.project.Project
-import com.intellij.util.concurrency.AppExecutorUtil
-import com.shenyuanlaolarou.opencodewebui.terminal.OpenCodeSessions
 import com.shenyuanlaolarou.opencodewebui.terminal.OpenCodeSessionsStore
-import com.shenyuanlaolarou.opencodewebui.terminal.TerminalLauncher
 import java.util.UUID
 
 /** 打开 Add Note 弹窗并创建一条代码批注（编辑器选区 / gutter 悬停 / Project 目录树共用）。 */
@@ -59,30 +55,7 @@ internal object CodeNoteCreator {
         scope: CodeNoteScope,
     ) {
         val store = OpenCodeSessionsStore.getInstance(project)
-        val sessions = store.sessions()
-        if (sessions.isNotEmpty()) {
-            showDialog(project, locationLabel, locationTooltip, scope, sessions)
-            return
-        }
-
-        // 工具窗从未打开 / 首次启动时 SessionsPanel 还没刷新过；先在后台加载一次 session 列表，
-        // 否则目标菜单里只能看到 New session，已记住的目标也解析不出来。
-        AppExecutorUtil.getAppExecutorService().execute {
-            val basePath = project.basePath
-            val executable = store.executable() ?: TerminalLauncher.resolveExecutable()
-            val loaded = if (basePath != null && !project.isDisposed) {
-                OpenCodeSessions.allSessions(basePath, executable)
-            } else {
-                emptyList()
-            }
-            ApplicationManager.getApplication().invokeLater {
-                if (project.isDisposed) return@invokeLater
-                if (executable != null || loaded.isNotEmpty()) {
-                    store.update(executable, loaded)
-                }
-                showDialog(project, locationLabel, locationTooltip, scope, store.sessions())
-            }
-        }
+        showDialog(project, locationLabel, locationTooltip, scope, store)
     }
 
     private fun showDialog(
@@ -90,15 +63,19 @@ internal object CodeNoteCreator {
         locationLabel: String,
         locationTooltip: String,
         scope: CodeNoteScope,
-        sessions: List<com.shenyuanlaolarou.opencodewebui.terminal.OpenCodeSession>,
+        store: OpenCodeSessionsStore,
     ) {
         if (project.isDisposed) return
         val dialog = AddCodeNoteDialog(
             project = project,
             locationLabel = locationLabel,
             locationTooltip = locationTooltip,
-            sessions = sessions,
+            sessions = store.sessions(),
         )
+        // 先用缓存立即展示弹窗，同时后台刷新一次；完成后更新目标菜单，避免 CLI 慢时阻塞弹窗
+        store.refreshNow {
+            if (!project.isDisposed && dialog.isShowing) dialog.updateSessions(store.sessions())
+        }
         if (!dialog.showAndGet()) return
         val noteText = dialog.noteText().trim()
         if (noteText.isEmpty()) return

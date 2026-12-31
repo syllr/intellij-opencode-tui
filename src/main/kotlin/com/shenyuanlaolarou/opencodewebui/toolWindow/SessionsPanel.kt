@@ -15,6 +15,8 @@ import com.intellij.openapi.wm.ToolWindow
 import com.intellij.terminal.frontend.toolwindow.TerminalToolWindowTab
 import com.intellij.ui.JBSplitter
 import com.intellij.ui.SearchTextField
+import com.intellij.ui.content.ContentManagerEvent
+import com.intellij.ui.content.ContentManagerListener
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBList
 import com.intellij.ui.components.JBScrollPane
@@ -56,6 +58,7 @@ import javax.swing.KeyStroke
 import javax.swing.ListCellRenderer
 import javax.swing.ListSelectionModel
 import javax.swing.SwingConstants
+import javax.swing.Timer
 
 /**
  * OpenCode 工具窗口的首页：**当前项目的全部会话列表**。
@@ -64,7 +67,9 @@ import javax.swing.SwingConstants
  * - 搜索框按标题/ID 过滤（列表很大时用来快速定位）
  * - 列表显示全部会话（按 updated 倒序），点击一条 → 在本工具窗新开终端 tab
  *   `opencode --session <id>`；每行右侧删除按钮 → `opencode session delete <id>`
- * - 列表数据来自项目级 [OpenCodeSessionsStore]（项目打开后即定时刷新）；面板只订阅渲染，重新显示时额外触发一次刷新
+ * - 列表数据来自项目级 [OpenCodeSessionsStore]；Sessions 列表在前台时立刻刷新一次并按 3 秒定时刷新，
+ *   切到终端 tab 或工具窗隐藏时停止定时（选中的 New session 终端 tab 尚未绑定会话时例外，最多再刷新 20 次）；
+ *   面板订阅 store 渲染列表
  * - 终端 tab 和 Sessions 列表 tab 共用工具窗 ContentManager，终端 tab 可关闭（右上角 X）
  */
 internal class SessionsPanel(
@@ -120,6 +125,19 @@ internal class SessionsPanel(
 
     private var hoverIndex = -1
     private val deleting = mutableSetOf<String>()
+
+    /** 仅在需要刷新时运行：Sessions 列表在前台，或选中的 New session 终端 tab 尚未绑定会话（有次数上限）。 */
+    private val refreshTimer = Timer(REFRESH_INTERVAL_MS) { onRefreshTick() }.apply {
+        isRepeats = true
+    }
+
+    private var unboundPollTicks = 0
+
+    private val contentManagerListener = object : ContentManagerListener {
+        override fun selectionChanged(event: ContentManagerEvent) = updateForegroundState()
+
+        override fun contentRemoved(event: ContentManagerEvent) = updateForegroundState()
+    }
 
     init {
         val newButton = linkLabel("New session") { openTerminal(null) }
@@ -236,10 +254,11 @@ internal class SessionsPanel(
         )
 
         component.addHierarchyListener { event ->
-            if ((event.changeFlags and HierarchyEvent.SHOWING_CHANGED.toLong()) != 0L && component.isShowing) {
-                store.refreshNow()
+            if ((event.changeFlags and HierarchyEvent.SHOWING_CHANGED.toLong()) != 0L) {
+                updateForegroundState()
             }
         }
+        toolWindow.contentManager.addContentManagerListener(contentManagerListener)
         store.addListener(storeListener)
         refreshFromStore()
     }
@@ -249,8 +268,43 @@ internal class SessionsPanel(
     override fun dispose() {
         if (disposed) return
         disposed = true
+        refreshTimer.stop()
+        toolWindow.contentManager.removeContentManagerListener(contentManagerListener)
         store.removeListener(storeListener)
         notesSection.dispose()
+    }
+
+    private fun isForeground(): Boolean = component.isShowing && toolWindow.isVisible
+
+    /**
+     * Sessions 列表在前台，或选中的 New session 终端 tab 尚未绑定会话时，立刻刷新并启动定时刷新；否则停止定时。
+     * opencode TUI 在提交第一条消息前不会创建会话，所以未绑定刷新最多跑 [MAX_UNBOUND_POLL_TICKS] 次后停止。
+     */
+    private fun updateForegroundState() {
+        if (disposed) return
+        val foreground = isForeground()
+        if (foreground) unboundPollTicks = 0
+        val canPollUnbound = !foreground && unboundPollTicks < MAX_UNBOUND_POLL_TICKS && hasSelectedUnboundTerminal()
+        if (foreground || canPollUnbound) {
+            if (!refreshTimer.isRunning) {
+                store.refreshNow()
+                refreshTimer.start()
+            }
+        } else {
+            refreshTimer.stop()
+        }
+    }
+
+    private fun onRefreshTick() {
+        if (disposed) return
+        if (!isForeground()) unboundPollTicks++
+        store.refreshNow()
+    }
+
+    private fun hasSelectedUnboundTerminal(): Boolean {
+        val selected = toolWindow.contentManager.selectedContent ?: return false
+        val entry = OpenCodeTerminals.getInstance(project).findByContent(selected) ?: return false
+        return entry.sessionId == null && toolWindow.contentManager.contents.any { it === entry.tab.content }
     }
 
     /** 把 [OpenCodeSessionsStore] 的最新数据同步到列表 UI 和已打开的终端 tab。 */
@@ -258,6 +312,7 @@ internal class SessionsPanel(
         val sessions = store.sessions()
         syncTerminalTitles(sessions)
         applyFilter()
+        updateForegroundState()
     }
 
     private fun openTerminalEntries() = OpenCodeTerminals.getInstance(project).all()
@@ -278,16 +333,12 @@ internal class SessionsPanel(
 
         val unbound = entries.filter { it.sessionId == null }
         if (unbound.isEmpty()) return
-        val remaining = sessions.filter { it.id !in assignedIds }.sortedBy { it.updated }.toMutableList()
-        unbound.forEach { entry ->
-            val index = remaining.indexOfFirst { it.id !in entry.knownSessionIds }
-            if (index >= 0) {
-                val session = remaining.removeAt(index)
-                terminals.bindSession(entry.tab, session.id)
-                assignedIds += session.id
-                updateTabTitle(entry.tab, session.title)
-            }
-        }
+        // 只有唯一未绑定 tab 且恰好出现唯一一个未见过的会话时才自动绑定，避免多候选时绑错会话
+        val entry = unbound.singleOrNull() ?: return
+        val candidates = sessions.filter { it.id !in assignedIds && it.id !in entry.knownSessionIds }
+        val session = candidates.singleOrNull() ?: return
+        terminals.bindSession(entry.tab, session.id)
+        updateTabTitle(entry.tab, session.title)
     }
 
     private fun updateTabTitle(tab: TerminalToolWindowTab, title: String) {
@@ -342,8 +393,8 @@ internal class SessionsPanel(
     private fun deleteSession(session: OpenCodeSession) {
         val basePath = project.basePath ?: return
         if (!deleting.add(session.id)) return
-        val exe = store.executable()
         AppExecutorUtil.getAppExecutorService().execute {
+            val exe = store.executable() ?: TerminalLauncher.resolveExecutable()
             val ok = OpenCodeSessions.deleteSession(basePath, exe, session.id)
             ApplicationManager.getApplication().invokeLater {
                 deleting.remove(session.id)
@@ -364,10 +415,10 @@ internal class SessionsPanel(
         }
     }
 
-    private fun openTerminal(session: OpenCodeSession?): TerminalToolWindowTab? {
-        val basePath = project.basePath ?: return null
+    private fun openTerminal(session: OpenCodeSession?) {
+        val basePath = project.basePath ?: return
         val tabName = session?.title?.take(TAB_TITLE_CHARS)?.takeIf { it.isNotBlank() } ?: "New session"
-        return try {
+        try {
             val tab = TerminalLauncher.createTab(
                 project = project,
                 workingDirectory = basePath,
@@ -380,10 +431,8 @@ internal class SessionsPanel(
             OpenCodeTerminals.getInstance(project).register(tab, session?.id, knownSessionIds)
             tab.content.isCloseable = true
             toolWindow.contentManager.setSelectedContent(tab.content, true)
-            tab
         } catch (e: Throwable) {
             log.warn("[SessionsPanel] failed to open terminal: ${e.message}", e)
-            null
         }
     }
 
@@ -499,6 +548,8 @@ internal class SessionsPanel(
     }
 
     private companion object {
+        const val REFRESH_INTERVAL_MS = 3_000
+        const val MAX_UNBOUND_POLL_TICKS = 20
         const val TAB_TITLE_CHARS = 20
         const val DELETE_HIT_WIDTH = 40
         const val DEFAULT_SPLITTER_PROPORTION = 0.68f

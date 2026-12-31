@@ -4,6 +4,7 @@ import com.google.gson.JsonParser
 import com.intellij.openapi.diagnostic.thisLogger
 import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /** 一条 opencode 会话（`opencode session list --format json` 里的字段）。 */
 internal data class OpenCodeSession(
@@ -27,31 +28,64 @@ internal object OpenCodeSessions {
     internal const val MAX_SESSIONS = 100_000
     private const val TIMEOUT_SECONDS = 10L
 
-    fun allSessions(workingDirectory: String, executable: String?): List<OpenCodeSession> {
+    private data class CliResult(val exitCode: Int, val stdout: String)
+
+    /** 后台读取进程流，避免子进程输出超过管道缓冲区时阻塞在写 stdout/stderr 导致 waitFor 超时。 */
+    private fun runCli(
+        executable: String,
+        args: List<String>,
+        workingDirectory: String,
+        mergeError: Boolean = false,
+    ): CliResult? {
+        val process = ProcessBuilder(listOf(executable) + args)
+            .directory(File(workingDirectory))
+            .redirectErrorStream(mergeError)
+            .start()
+        val stdout = StringBuilder()
+        val stdoutReader = thread(isDaemon = true, name = "opencode-cli-stdout") {
+            runCatching { process.inputStream.bufferedReader().use { it.readText() } }
+                .getOrNull()?.let { synchronized(stdout) { stdout.append(it) } }
+        }
+        val stderrReader = if (mergeError) {
+            null
+        } else {
+            thread(isDaemon = true, name = "opencode-cli-stderr") {
+                runCatching { process.errorStream.bufferedReader().use { it.readText() } }
+            }
+        }
+        val finished = process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        if (!finished) {
+            process.destroyForcibly()
+            return null
+        }
+        stdoutReader.join()
+        stderrReader?.join()
+        return CliResult(process.exitValue(), stdout.toString())
+    }
+
+    /** 拉取会话列表；CLI 不可用/超时/失败返回 null（与成功但列表为空区分）。 */
+    fun allSessions(workingDirectory: String, executable: String?): List<OpenCodeSession>? {
         val exe = executable?.takeIf { it.isNotBlank() } ?: "opencode"
         return try {
-            val process = ProcessBuilder(exe, "session", "list", "-n", MAX_SESSIONS.toString(), "--format", "json")
-                .directory(File(workingDirectory))
-                .redirectErrorStream(false)
-                .start()
-            val finished = process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            if (!finished) {
-                process.destroyForcibly()
+            val result = runCli(
+                exe,
+                listOf("session", "list", "-n", MAX_SESSIONS.toString(), "--format", "json"),
+                workingDirectory,
+            )
+            if (result == null) {
                 thisLogger().debug("[OpenCodeSessions] session list timed out")
-                return emptyList()
+                return null
             }
-            if (process.exitValue() != 0) {
-                process.errorStream.bufferedReader().use { it.readText() }
-                thisLogger().debug("[OpenCodeSessions] session list exited with ${process.exitValue()}")
-                return emptyList()
+            if (result.exitCode != 0) {
+                thisLogger().debug("[OpenCodeSessions] session list exited with ${result.exitCode}")
+                return null
             }
-            val output = process.inputStream.bufferedReader().use { it.readText() }
-            val sessions = parseSessions(output)
-            thisLogger().info("[OpenCodeSessions] loaded ${sessions.size} session(s) for '$workingDirectory'")
+            val sessions = parseSessions(result.stdout)
+            thisLogger().debug("[OpenCodeSessions] loaded ${sessions.size} session(s) for '$workingDirectory'")
             sessions
         } catch (e: Exception) {
             thisLogger().debug("[OpenCodeSessions] session list failed: ${e.message}")
-            emptyList()
+            null
         }
     }
 
@@ -59,22 +93,16 @@ internal object OpenCodeSessions {
     fun deleteSession(workingDirectory: String, executable: String?, sessionId: String): Boolean {
         val exe = executable?.takeIf { it.isNotBlank() } ?: "opencode"
         return try {
-            val process = ProcessBuilder(exe, "session", "delete", sessionId)
-                .directory(File(workingDirectory))
-                .redirectErrorStream(true)
-                .start()
-            val finished = process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            if (!finished) {
-                process.destroyForcibly()
+            val result = runCli(exe, listOf("session", "delete", sessionId), workingDirectory, mergeError = true)
+            if (result == null) {
                 thisLogger().warn("[OpenCodeSessions] delete session timed out: $sessionId")
                 return false
             }
-            val output = process.inputStream.bufferedReader().use { it.readText() }
-            val ok = process.exitValue() == 0
+            val ok = result.exitCode == 0
             if (ok) {
                 thisLogger().info("[OpenCodeSessions] deleted session $sessionId")
             } else {
-                thisLogger().warn("[OpenCodeSessions] delete session $sessionId failed (${process.exitValue()}): ${output.take(200)}")
+                thisLogger().warn("[OpenCodeSessions] delete session $sessionId failed (${result.exitCode}): ${result.stdout.take(200)}")
             }
             ok
         } catch (e: Exception) {

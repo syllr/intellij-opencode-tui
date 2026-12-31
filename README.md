@@ -82,7 +82,7 @@ executable via the login shell PATH and common install directories, and never st
 ## 开发
 
 ```bash
-./gradlew test          # 纯 JUnit 单测
+./gradlew compileKotlin # 编译
 ./gradlew runIde        # 起带插件的 IDE
 ./gradlew buildPlugin   # 产物在 build/distributions/
 ```

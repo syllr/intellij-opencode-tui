@@ -4,6 +4,20 @@
 
 ## [Unreleased]
 
+## [2.0.15] - 2026-12-31
+
+### Changed
+
+- 会话列表改为按需刷新，共用项目级 `OpenCodeSessionsStore` 一份内存数据：Sessions 列表页在前台时立刻刷新一次并每 3 秒定时刷新，离开前台停止；打开 Add Note for Agent 弹窗立即用缓存展示并后台刷新更新目标列表；打开终端/发送 New session 直接使用当前缓存快照不等待刷新；选中的 New session 终端 tab 尚未绑定会话时保持定时刷新最多 60 秒；多候选时不自动绑定终端 tab；删除会话前必要时解析可执行文件；项目打开及后台不再轮询 `opencode session list`
+- `opencode session list` / `session delete` 改为并发读取子进程 stdout/stderr，避免输出超过管道缓冲区时死锁超时；超时/失败时保留已有列表，不再把列表刷空；单次加载日志降为 debug
+- 删除 `src/test` 及 JUnit/opentest4j 测试依赖
+
+## [2.0.14] - 2026-12-23
+
+### Fixed
+
+- 修复 macOS 原生主菜单报 `Empty menu item text for ToggleOpenCodeToolWindowAction@MainMenu`：为 `ActivateOpenCodeWebToolWindow` 补充默认文本 `OpenCode`，并恢复工具窗标题/条纹标题为非空的 `OpenCode`，避免菜单项文本为空
+
 ## [2.0.13] - 2026-12-20
 
 ### Fixed

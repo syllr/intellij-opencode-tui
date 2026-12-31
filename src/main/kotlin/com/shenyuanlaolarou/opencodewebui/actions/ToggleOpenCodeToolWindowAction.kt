@@ -24,6 +24,11 @@ class ToggleOpenCodeToolWindowAction :
     ActivateToolWindowAction(OPENCODE_TOOL_WINDOW_ID),
     ActionPromoter {
 
+    init {
+        // 平台构建菜单时要求 action 有默认文本，不能只靠 update() 动态填充
+        templatePresentation.text = "OpenCode"
+    }
+
     override fun suppress(actions: List<AnAction>, context: DataContext): List<AnAction> {
         val actionManager = ActionManager.getInstance()
         val ourActions = actions.filter { actionManager.getId(ActionUtil.getDelegateChainRootAction(it)) == OPENCODE_ACTION_ID }

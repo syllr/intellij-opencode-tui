@@ -46,7 +46,7 @@ internal class AddCodeNoteDialog(
     private val project: Project,
     private val locationLabel: String,
     private val locationTooltip: String,
-    private val sessions: List<OpenCodeSession>,
+    private var sessions: List<OpenCodeSession>,
 ) : DialogWrapper(project, true) {
 
     sealed interface TargetChoice {
@@ -66,6 +66,7 @@ internal class AddCodeNoteDialog(
 
     private val preferences = CodeNotePreferences.getInstance(project)
     private var lastChoice: TargetChoice? = preferences.lastTarget(sessions)
+    private var userChoseTarget = false
     private var selectedChoice: TargetChoice? = null
     private var submitMode: SubmitMode = SubmitMode.AddNote
     private var pendingSubmitMode: SubmitMode? = null
@@ -148,6 +149,24 @@ internal class AddCodeNoteDialog(
         submitMode = mode
         preferences.remember(choice)
         super.doOKAction()
+    }
+
+    /** 后台刷新完成后的最新会话列表：更新目标菜单；用户还没手选目标时同步"上次目标"的标题/有效状态。 */
+    fun updateSessions(updated: List<OpenCodeSession>) {
+        if (updated == sessions) return
+        sessions = updated
+        val current = lastChoice
+        lastChoice = when {
+            userChoseTarget -> when (current) {
+                is TargetChoice.Session -> updated.firstOrNull { it.id == current.session.id }
+                    ?.let { TargetChoice.Session(it) } ?: current
+                else -> current
+            }
+            current is TargetChoice.Session -> updated.firstOrNull { it.id == current.session.id }
+                ?.let { TargetChoice.Session(it) } ?: preferences.lastTarget(updated)
+            else -> preferences.lastTarget(updated)
+        }
+        updatePrimaryButtonText()
     }
 
     fun noteText(): String = noteArea.text
@@ -261,6 +280,7 @@ internal class AddCodeNoteDialog(
      * 由主按钮/Enter 最终提交时才写入“上次选中”。
      */
     private fun chooseTarget(choice: TargetChoice) {
+        userChoseTarget = true
         lastChoice = choice
         updatePrimaryButtonText()
         val pending = pendingSubmitMode ?: return

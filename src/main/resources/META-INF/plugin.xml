@@ -12,7 +12,8 @@
 
         <!-- Cmd+2 / Alt+2：打开或关闭 OpenCode 工具窗（照 Air 的做法：平台 ActivateToolWindowAction） -->
         <action id="ActivateOpenCodeWebToolWindow"
-                class="com.shenyuanlaolarou.opencodewebui.actions.ToggleOpenCodeToolWindowAction">
+                class="com.shenyuanlaolarou.opencodewebui.actions.ToggleOpenCodeToolWindowAction"
+                text="OpenCode">
             <keyboard-shortcut keymap="$default" first-keystroke="alt 2" />
             <keyboard-shortcut keymap="Mac OS X" first-keystroke="meta 2" replace-all="true" />
             <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="meta 2" replace-all="true" />
@@ -84,8 +85,5 @@
 
         <!-- 项目打开后触发一次快捷键接管检查（使用公开的 ProjectActivity 扩展点） -->
         <postStartupActivity implementation="com.shenyuanlaolarou.opencodewebui.shortcuts.OpenCodeShortcutStartupActivity"/>
-
-        <!-- 项目打开后就开始定时刷新 OpenCode 会话列表，不依赖工具窗是否显示 -->
-        <postStartupActivity implementation="com.shenyuanlaolarou.opencodewebui.terminal.OpenCodeSessionsStartupActivity"/>
     </extensions>
 </idea-plugin>

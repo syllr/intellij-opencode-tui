@@ -23,7 +23,7 @@ import java.awt.datatransfer.StringSelection
 /**
  * 平台侧接线层：只负责把 IDE 里的数据取成 `format` 层需要的纯数据，**不做任何格式化**。
  *
- * 格式化规则全部在 `com.shenyuanlaolarou.opencodewebui.prompt.format.PromptFormat` 里，那边是可单测的纯函数。
+ * 格式化规则全部在 `com.shenyuanlaolarou.opencodewebui.prompt.format.PromptFormat` 里，那边是无平台依赖的纯函数。
  */
 
 /** 写入系统剪贴板。两个 action 共用（不引入平台 `CopyPasteManager`，避免带富文本格式）。 */

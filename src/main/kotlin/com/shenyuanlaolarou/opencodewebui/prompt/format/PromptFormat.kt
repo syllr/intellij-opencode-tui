@@ -1,8 +1,7 @@
 package com.shenyuanlaolarou.opencodewebui.prompt.format
 
 /**
- * prompt 输出格式的**唯一实现处**：全部是纯函数，无平台依赖、无 IO、不读环境，
- * 因此可以在 `./gradlew test` 里直接断言（见 `PromptFormatTest`）。
+ * prompt 输出格式的**唯一实现处**：全部是纯函数，无平台依赖、无 IO、不读环境。
  *
  * 两个 action 的输出遵循同一套"信封"约定：
  *
@@ -78,7 +77,7 @@ fun formatDiagnostics(filePath: String, diagnostics: List<Diagnostic>): String {
 /**
  * 稳定排序：行号升序 → 同行 ERROR 在前 → 消息字典序。
  *
- * 平台上同一位置的诊断顺序不稳定，显式排序保证同样的问题总是产生同样的 prompt（便于测试与 diff）。
+ * 平台上同一位置的诊断顺序不稳定，显式排序保证同样的问题总是产生同样的 prompt。
  */
 fun List<Diagnostic>.sortedForPrompt(): List<Diagnostic> =
     sortedWith(compareBy({ it.line }, { it.severity.ordinal }, { it.message }))

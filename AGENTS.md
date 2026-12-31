@@ -1,3 +1,52 @@
+<!-- opencode-canon:begin -->
+
+# 项目宪法
+
+> 本「项目宪法」由 opencode-canon 插件写入与维护，是适用于全仓的跨目录、跨任务约束，AI
+> 不得编辑其中内容。需要对本宪法条款做例外或补充时，写到「项目宪法」之外的章节（AGENTS.md 中本宪法之外的部分归项目自行维护）。
+
+## 1. 文档体系
+
+项目文档体系的目录布局、链内/链外划分、文档格式规范与文档归属见 `docs/AGENTS.md`（项目使用文档体系时）。
+
+## 2. 跨目录通用规范
+
+### 2.1 单一事实源与信息归属
+
+- 代码是唯一事实：文档与注释是代码的投影，与代码冲突时改文档 / 注释，不改代码；代码与代码的冲突由 Git 历史裁决。
+- 同一信息只在一个文档维护，其他文档引用不复制；发现重复即归并到唯一源，其余改为引用。
+- 信息分层：一条规则只在最小公共适用目录写一次；父级写所有子目录共用的约定，子级只写本目录增量与例外，不复述父级已有规则。
+- 跨文档引用用相对 Markdown 链接并指向唯一出处；具体链接与格式规范见 `docs/AGENTS.md`。
+- 可执行流程与步骤不写进常驻 `AGENTS.md`；易变事实（版本号、数量、文件清单）归代码或配置；可由类型、lint、脚本强制的约束不写进文档。
+- 差异主动修复：执行任何操作（读取 / 变更）时发现文档 / 注释与代码有差异，即主动修复文档 / 注释（不影响运行，无需用户授权）。
+
+### 2.2 文档与注释当前态
+
+- 文档与注释只表现当前设计意图，不写因果链（不记录「以前是什么 / 为什么改」）；历史与决策原因归 git log。
+- 删除或迁移章节时删净并更新引用，不留指向已删章节的引用或正文占位。
+
+### 2.3 文档与代码同交付
+
+- 任何实质代码变更（新增功能 / 修改逻辑 / 架构调整），会话结束前必须同步文档——文档是交付物的一部分，不是可选项。
+- 改动任一目录前先读该目录与父链的 `AGENTS.md`；目录边界、约定、命令、分层、易错点变化时，必须在同一次改动中更新对应 `AGENTS.md`，不允许只增不减。
+- 项目按自身结构声明必须有 `AGENTS.md` 的顶层目录、插件与模块目录（可在根 `AGENTS.md` 或检查配置中声明）；简单目录允许只写 1～5 行差异或指向父级 `AGENTS.md`。
+- 变更涉及目录结构、流程或命令时，同步更新引用它的文档；收尾核对无失效引用、过期规则与跨文件重复。
+
+### 2.4 无单元测试与 DoD 验证
+
+- 本体系的项目不写、不维护任何形式的单元测试：不引入单测框架、不写单测断言与 mock、不做组件测试、不设覆盖率门禁；与语言 / 框架无关，是硬性约束。
+- 项目内已存在的单元测试（测试文件、单测依赖、单测脚本、CI 中的单测门禁）视为违规产物：随所在变更一并删除，不保留、不迁移。
+- 改动交付前，AI 默认先在 standalone（本机直跑）对该改动目标做一次 DoD 验证——改动声称达成什么就在真实系统里验什么，以实测证据判定；这不是硬卡点，验证方式与强度由 AI 按改动复杂度自行判断，简单改动可不做。
+- DoD 验证由 AI 自持，并随变更一起交付。
+
+## 3. 阶段与兼容性
+
+项目长期处于 alpha 阶段。任何改动都不做向后兼容：数据库结构、接口契约、技能与资源格式、客户端缓存格式都可以直接改，不写兼容列、兼容分支、双写或旧字段保留。
+
+发布一律全量：改完直接构建并部署新镜像，旧镜像不参与兼容考虑。
+
+<!-- opencode-canon:end -->
+
 # AGENTS.md
 
 IntelliJ Platform 插件（Kotlin）：在 IDE 的 **OpenCode 工具窗口** / Terminal 里启动 OpenCode TUI（`opencode`）。
@@ -11,8 +60,8 @@ IntelliJ Platform 插件（Kotlin）：在 IDE 的 **OpenCode 工具窗口** / T
 - 目标平台 **2026.3**（`pluginSinceBuild=263`）
 - 依赖 bundled Terminal 插件 `org.jetbrains.plugins.terminal`（Reworked Terminal API），
   必须同时在 `gradle.properties` 的 `platformBundledPlugins` 与 `plugin.xml` 的 `<depends>` 声明
-- 运行依赖只有 Gson 2.10.1（解析 `opencode session list --format json`）；无 HTTP 代码；测试依赖 JUnit 4 + opentest4j（纯 JUnit，不起 IDE 沙箱）
-- 版本号在 `gradle.properties` 的 `pluginVersion`（当前 `2.0.13`）
+- 运行依赖只有 Gson 2.10.1（解析 `opencode session list --format json`）；无 HTTP 代码
+- 版本号在 `gradle.properties` 的 `pluginVersion`（当前 `2.0.15`）
 
 ## STRUCTURE
 
@@ -20,7 +69,7 @@ IntelliJ Platform 插件（Kotlin）：在 IDE 的 **OpenCode 工具窗口** / T
 
 | 目录 | 文件 | 职责 |
 | --- | --- | --- |
-| `terminal/` | `TerminalLauncher` / `OpenCodeSessions` | 解析可执行文件、查会话列表、拼命令、建终端 tab |
+| `terminal/` | `TerminalLauncher` / `OpenCodeSessions` / `OpenCodeSessionsStore` | 解析可执行文件、查会话列表、拼命令、建终端 tab；项目级会话列表缓存 |
 | `toolWindow/` | `OpenCodeToolWindowFactory` / `SessionsPanel` | 右侧 OpenCode 工具窗：首页是全部会话列表（带搜索），点击开 TUI 终端 tab |
 | `actions/` | `ToggleOpenCodeToolWindowAction` / `OpenCodeTuiOnboardingAction` / `OpenCodeContextAction` | Cmd+2 开关工具窗；onboarding 提示；`Ctrl+\` 按上下文分发 Copy as Prompt / 目录树文件级 Code Note |
 | `review/` | `CodeNote` / `CodeNoteText` / `CodeNoteCreator` / `CodeNotesSection` / `CodeNotesEditorHighlighting` 等 | Code Notes：行/选区批注、Project 目录树路径批注、Add Note 弹窗、Code Notes 面板与发送 |
@@ -28,7 +77,7 @@ IntelliJ Platform 插件（Kotlin）：在 IDE 的 **OpenCode 工具窗口** / T
 | `shortcuts/` | `OpenCodeShortcutTakeover` / `OpenCodeShortcutSettings` / `OpenCodeShortcutStartupActivity` | 照 Air 的做法接管 Cmd+2：改 active keymap + Got It/Revert 通知 |
 | 资源 | `META-INF/plugin.xml` / `icons/ocw.svg` | 注册工具窗 / action / postStartupActivity；工具窗图标 |
 
-测试在 `src/test/kotlin/.../`：终端命令、会话解析、Code Notes 文本渲染、prompt 格式（纯函数）等；真机验证 `./gradlew runIde`。
+真机验证 `./gradlew runIde`。
 
 ## HARD RULES
 
@@ -42,10 +91,9 @@ IntelliJ Platform 插件（Kotlin）：在 IDE 的 **OpenCode 工具窗口** / T
 ## COMMANDS
 
 ```bash
-./gradlew test          # 纯 JUnit（秒级）
+./gradlew compileKotlin # 编译
 ./gradlew runIde        # 带插件的沙箱 IDE
 ./gradlew buildPlugin   # build/distributions/intellij-opencode-tui-<version>.zip
-./gradlew check         # 单测（等价 test）
 ```
 
 需要拉平台/依赖时走代理：`https_proxy=http://127.0.0.1:7897`。
@@ -55,20 +103,28 @@ IntelliJ Platform 插件（Kotlin）：在 IDE 的 **OpenCode 工具窗口** / T
 - **不内嵌浏览器**：不要重新引入 JCEF；TUI 交给 Terminal 插件（`TerminalToolWindowTabsManager.createTabBuilder()`）
 - **工具窗口**：id `OpenCodeWeb`，标题 `OpenCode`（`toolWindow.setTitle/setStripeTitle`），图标 `/icons/ocw.svg`；
   内容在项目打开时创建；终端只在用户点击会话 / New session / Send note 时创建
-- **会话列表刷新与工具窗无关**：`OpenCodeSessionsStore` 是项目级服务，由 `OpenCodeSessionsStartupActivity`
-  （`postStartupActivity`）在**项目打开时**立刻创建并启动每 3s 定时刷新（`refreshNow()`，不依赖工具窗是否创建/显示/激活）；
-  `SessionsPanel` 只订阅 store 渲染列表并在工具窗显示时额外触发一次刷新，重启定时器/刷新逻辑不要再放回面板里
+- **会话列表刷新入口，共用 `OpenCodeSessionsStore` 同一份内存数据**：
+  - Sessions 列表页（`SessionsPanel`）：面板在前台（`component.isShowing` 且工具窗可见，即 Sessions tab 选中）时立刻
+    `refreshNow()` 一次并启动每 3s 的 `Timer` 定时刷新；切到终端 tab 或工具窗隐藏时停止定时；
+  - 打开 Add Note for Agent 弹窗（`CodeNoteCreator`）：先用缓存立即展示，同时 `refreshNow` 一次并
+    在完成后 `dialog.updateSessions` 更新目标菜单；
+  - 打开 New session 终端（`SessionsPanel.openTerminal(null)` / `CodeNotesSender` 发送到 New session）直接用当前
+    `store.sessions()` 快照，不等待刷新；选中的 New session 终端 tab 尚未绑定会话时保持 3s 定时刷新，
+    最多 20 次（约 60 秒）后停止，之后由下次前台刷新或打开 Add Note 再绑定；
+  - New session tab 只在「唯一未绑定 tab + 唯一未见过的候选会话」时自动绑定，多候选不绑避免绑错；
+  - store 不在项目打开时轮询、不建定时器；`refreshNow(onReady)` 单飞（加载中再调用只挂回调），
+    失败/超时保留旧列表；其它只读展示（Code Notes 分组、hover 卡片）跟随 store 通知更新，不自己查
 - **可执行文件解析**：`TerminalLauncher.resolveExecutable()` 先用登录 shell（`$SHELL -lc 'command -v opencode'`，Windows `where opencode`）
   的 PATH 解析，失败再查常见安装目录（`~/.opencode/bin` 等）；后台线程调用，失败退回 `opencode`。
   不要用 Terminal 插件的 `TerminalAgentResolver` / `terminalAgentProvider`：它们在 2026.3 标记为 internal，会被 plugin verifier 拦下
-- **工具窗首页是会话列表**（`SessionsPanel` 渲染 `OpenCodeSessionsStore`）：store 定时（3s）后台执行
+- **工具窗首页是会话列表**（`SessionsPanel` 渲染 `OpenCodeSessionsStore`）：store 在后台执行
   `opencode session list -n 100000 --format json`（`ProcessBuilder`，10s 超时；CLI 默认只有 100 条，传大 `-n` 取全部），
   按 `updated` 倒序，过滤 `id` 不是 `ses…` 开头的；搜索框按标题/ID 过滤；
   点击某条 → 在本工具窗 ContentManager 新开终端 tab `opencode --session <id>`（tab 名取会话标题前 20 字，可关闭）；
   每行右侧删除按钮 → `opencode session delete <id>`（`OpenCodeSessions.deleteSession`，成功后从列表移除，失败弹通知）；
   `New session` 链接 → 普通 `opencode`
-- **列表数据**：`OpenCodeSessions.allSessions()` 返回 `OpenCodeSession(id,title,updated)`；CLI 不可用/空列表
-  时显示 `No sessions in this project yet`，但 `New session` 仍可点
+- **列表数据**：`OpenCodeSessions.allSessions()` 返回 `OpenCodeSession(id,title,updated)`，CLI 不可用/超时/失败返回
+  `null`（store 保留旧列表）；空列表时显示 `No sessions in this project yet`，但 `New session` 仍可点
 - **终端命令**：非 Windows 用 `$SHELL -lc "exec env OPENCODE_CLI_CONFIG_CONTENT='{"tabs":{"mode":"off"}}' <opencode> [--session <id>]"`；
   Windows 用 `cmd.exe /c "set OPENCODE_CLI_CONFIG_CONTENT=... && <opencode>"`；路径含空格加单引号。
   `OPENCODE_CLI_CONFIG_CONTENT` 用来关掉 TUI 自带的二级会话 tab 条（外层工具窗已经有 tab）；

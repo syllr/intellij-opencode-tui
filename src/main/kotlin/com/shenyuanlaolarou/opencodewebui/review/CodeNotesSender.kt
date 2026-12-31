@@ -65,7 +65,15 @@ internal object CodeNotesSender {
                 return
             }
         }
+        proceedSend(project, toolWindow, notes, session)
+    }
 
+    private fun proceedSend(
+        project: Project,
+        toolWindow: ToolWindow,
+        notes: List<CodeNote>,
+        session: OpenCodeSession?,
+    ) {
         val store = OpenCodeSessionsStore.getInstance(project)
         val executable = store.executable()
         if (executable != null) {
